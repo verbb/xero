@@ -4,8 +4,10 @@ namespace verbb\xero\controllers;
 use verbb\xero\Xero;
 
 use Craft;
+use craft\elements\User;
 use craft\web\Controller;
 
+use yii\web\ForbiddenHttpException;
 use yii\web\Response;
 
 use verbb\auth\Auth;
@@ -18,7 +20,7 @@ class AuthController extends Controller
     // Properties
     // =========================================================================
 
-    protected array|int|bool $allowAnonymous = ['connect', 'callback'];
+    protected array|int|bool $allowAnonymous = ['callback'];
 
 
     // Public Methods
@@ -36,6 +38,9 @@ class AuthController extends Controller
 
     public function actionConnect(): ?Response
     {
+        $this->requirePermission('accessPlugin-commerce-xero');
+        $this->requirePostRequest();
+
         $organisationId = $this->request->getRequiredParam('organisation');
 
         try {
@@ -45,6 +50,9 @@ class AuthController extends Controller
 
             // Keep track of which organisation instance is for, so we can fetch it in the callback
             Session::set('organisationId', $organisationId);
+
+            // Keep track of who started the connection, so the callback can check they're still allowed to finish it
+            Session::set('commerceXeroUserId', Craft::$app->getUser()->getId());
 
             return Auth::$plugin->getOAuth()->connect('commerce-xero', $organisation);
         } catch (Throwable $e) {
@@ -63,6 +71,8 @@ class AuthController extends Controller
     {
         // Restore the session data that we saved before authorization redirection from the cache back to session
         Session::restoreSession($this->request->getParam('state'));
+
+        $this->_requireAuthorizedInitiator();
 
         // Get both the origin (failure) and redirect (success) URLs
         $origin = Session::get('origin');
@@ -116,6 +126,9 @@ class AuthController extends Controller
 
     public function actionDisconnect(): ?Response
     {
+        $this->requirePermission('accessPlugin-commerce-xero');
+        $this->requirePostRequest();
+
         $organisationId = $this->request->getRequiredParam('organisation');
 
         if (!($organisation = Xero::$plugin->getOrganisations()->getOrganisationById($organisationId))) {
@@ -129,6 +142,32 @@ class AuthController extends Controller
         Auth::$plugin->getTokens()->deleteTokenByOwnerReference('commerce-xero', $organisation->id);
 
         return $this->asModelSuccess($organisation, Craft::t('commerce-xero', 'Xero disconnected.'), 'organisation');
+    }
+
+
+    // Private Methods
+    // =========================================================================
+
+    private function _requireAuthorizedInitiator(): void
+    {
+        $userId = Session::get('commerceXeroUserId');
+
+        // Only accept callbacks for a connection started by a user who can still manage Xero
+        if (!is_int($userId) && !(is_string($userId) && ctype_digit($userId))) {
+            throw new ForbiddenHttpException('The Xero connection is no longer authorized.');
+        }
+
+        $user = Craft::$app->getUsers()->getUserById((int)$userId);
+
+        if (
+            !$user ||
+            $user->getStatus() !== User::STATUS_ACTIVE ||
+            $user->locked ||
+            $user->passwordResetRequired ||
+            !$user->can('accessPlugin-commerce-xero')
+        ) {
+            throw new ForbiddenHttpException('The Xero connection is no longer authorized.');
+        }
     }
 
 }

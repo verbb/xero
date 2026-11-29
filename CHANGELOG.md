@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Fixed a high-severity authorization bypass vulnerability.
+
 ## 2.0.3 - 2026-05-03
 
 ### Changed

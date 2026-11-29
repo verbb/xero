@@ -19,6 +19,18 @@ class OrganisationsController extends Controller
     // Public Methods
     // =========================================================================
 
+    public function beforeAction($action): bool
+    {
+        if (!parent::beforeAction($action)) {
+            return false;
+        }
+
+        $this->requireCpRequest();
+        $this->requirePermission('accessPlugin-commerce-xero');
+
+        return true;
+    }
+
     public function actionIndex(): Response
     {
         /* @var Settings $settings */
@@ -69,7 +81,7 @@ class OrganisationsController extends Controller
 
         if ($organisationId) {
             $oldOrganisation = $organisationsService->getOrganisationById($organisationId);
-            
+
             if (!$oldOrganisation) {
                 throw new BadRequestHttpException("Invalid organisation ID: $organisationId");
             }
@@ -130,7 +142,7 @@ class OrganisationsController extends Controller
         $setting = $this->request->getRequiredBodyParam('setting');
 
         $organisation = $organisationsService->getOrganisationByHandle($organisationHandle);
-        
+
         if (!$organisation) {
             throw new BadRequestHttpException("Invalid organisation: $organisationHandle");
         }
