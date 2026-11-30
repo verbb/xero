@@ -44,7 +44,7 @@
 
 ### Fixed
 - Fixed OAuth callback transaction validation.
-- Fixed authorization for connecting and disconnecting OAuth organisations.
+- Fixed authorization for connecting and disconnecting OAuth organisations. ([GHSA-vfr3-g3p6-w84f](https://github.com/verbb/xero/security/advisories/GHSA-vfr3-g3p6-w84f))
 - Fixed OAuth callback redirects being evaluated as Twig templates.
 
 ## 3.0.9 - 2026-09-20
