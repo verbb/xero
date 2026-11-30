@@ -3,7 +3,7 @@
 ## 2.0.4 - 2026-11-30
 
 ### Fixed
-- Fixed a high-severity authorization bypass vulnerability.
+- Fixed a high-severity authorization bypass vulnerability. ([GHSA-vfr3-g3p6-w84f](https://github.com/verbb/xero/security/advisories/GHSA-vfr3-g3p6-w84f))
 
 ## 2.0.3 - 2026-05-03
 
