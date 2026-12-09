@@ -49,5 +49,8 @@
         "handle": "commerce-xero",
         "changelogUrl": "https://raw.githubusercontent.com/verbb/xero/craft-5/CHANGELOG.md",
         "class": "verbb\\xero\\Xero"
+    },
+    "config": {
+        "sort-packages": true
     }
 }
