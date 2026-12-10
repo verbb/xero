@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Fixed shipping being sent to Xero more than once, or not at all, when Commerce splits an order’s shipping across several adjustments.
+- Fixed tax included in order prices being added to Xero invoices again as an Additional Fees line.
+
 ## 3.1.0 - 2026-11-24
 
 ### Added

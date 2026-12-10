@@ -251,16 +251,19 @@ class Service extends Component
                 $invoice['LineItems'][] = $lineItem;
             }
 
+            // Commerce can split shipping across several order and line item adjustments, so send its total once.
+            if ($shippingCost = $order->getTotalShippingCost()) {
+                $invoice['LineItems'][] = [
+                    'AccountCode' => $organisation->accountShipping,
+                    'Description' => $this->_getShippingDescription($order),
+                    'Quantity' => 1,
+                    'UnitAmount' => $this->_format($shippingCost),
+                    'TaxType' => 'NONE',
+                ];
+            }
+
             foreach ($order->getOrderAdjustments() as $adjustment) {
-                if ($adjustment->type == 'shipping') {
-                    $invoice['LineItems'][] = [
-                        'AccountCode' => $organisation->accountShipping,
-                        'Description' => $adjustment->name,
-                        'Quantity' => 1,
-                        'UnitAmount' => $this->_format($order->getTotalShippingCost()),
-                        'TaxType' => 'NONE',
-                    ];
-                } elseif ($adjustment->type == 'discount') {
+                if ($adjustment->type == 'discount') {
                     $invoice['LineItems'][] = [
                         'AccountCode' => $organisation->accountDiscounts,
                         'Description' => $adjustment->name,
@@ -268,7 +271,7 @@ class Service extends Component
                         'UnitAmount' => $this->_format($adjustment->amount),
                         'TaxType' => 'NONE',
                     ];
-                } elseif ($adjustment->type == 'tax') {
+                } elseif ($adjustment->type == 'tax' && !$adjustment->included) {
                     $invoice['LineItems'][] = [
                         'AccountCode' => $organisation->accountAdditionalFees,
                         'Description' => $adjustment->name,
@@ -319,12 +322,25 @@ class Service extends Component
     }
 
 
-    // Public Methods
+    // Private Methods
     // =========================================================================
 
     private function _format(float $number, int $precision = 2)
     {
         return number_format($number, $precision, '.', '');
+    }
+
+    private function _getShippingDescription(Order $order): string
+    {
+        $adjustments = array_merge($order->getOrderAdjustments(), $order->getAdjustments());
+
+        foreach ($adjustments as $adjustment) {
+            if ($adjustment->type === 'shipping' && $adjustment->name) {
+                return $adjustment->name;
+            }
+        }
+
+        return $order->shippingMethodName ?: Craft::t('commerce-xero', 'Shipping');
     }
 
     private function _handleException(Throwable $e): void
