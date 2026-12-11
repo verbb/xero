@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.2.1 - 2026-12-11
 
 ### Fixed
 - Fixed the `commerce-xero/subscriptions/reconcile` command stopping at the first subscription it couldn’t check, such as one billed through a gateway that was removed.
