@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Fixed the `commerce-xero/subscriptions/reconcile` command stopping at the first subscription it couldn’t check, such as one billed through a gateway that was removed.
+- Fixed the `commerce-xero/subscriptions/reconcile` command not sending subscription payments again when their send stalled or failed.
+- Fixed subscription payments being sent with tax added on top of the amount charged, when an organisation uses Exclusive line item tax and the gateway doesn’t report tax.
+- Fixed a subscription payment taking over another charge’s Xero invoice when that invoice has the same number.
+- Fixed an error in a `beforeSendSubscriptionPayment` event handler stopping a subscription payment being sent to other organisations.
+- Fixed an error in an `afterSendSubscriptionPayment` event handler marking a sent subscription payment as failed.
+- Fixed archived subscription plans not being listed under Plan Accounts, and saving an organisation clearing their sales accounts.
+- Fixed saving an organisation that isn’t connected clearing its account mappings and payment settings.
+- Fixed single-line Stripe subscription invoices showing the previous billing period.
+- Fixed the `commerce-xero/subscriptions/send` command reporting a payment as sent when nothing was sent.
+- Fixed an XSS vulnerability.
+
 ## 3.2.0 - 2026-12-11
 
 ### Added
@@ -18,7 +33,6 @@
 ### Fixed
 - Fixed organisations failing to connect with Xero apps created since March 2026, which no longer accept the broad `accounting.transactions` scope. The plugin now requests Xero’s `accounting.invoices` and `accounting.payments` scopes. Organisations that are already connected keep working, but need to be [reconnected](https://verbb.io/craft-plugins/xero/docs/v3/feature-tour/usage#reconnecting-older-organisations) before Xero retires the broad scope in September 2027.
 - Fixed connecting an organisation signing you out of the control panel when `sameSiteCookieValue` is set to `Strict`. ([#14](https://github.com/verbb/xero/issues/14))
-- Fixed saving an organisation that isn’t connected clearing its account mappings and payment settings.
 - Fixed shipping being sent to Xero more than once, or not at all, when Commerce splits an order’s shipping across several adjustments.
 - Fixed tax included in order prices being added to Xero invoices again as an Additional Fees line.
 
