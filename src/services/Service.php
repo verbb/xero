@@ -10,6 +10,9 @@ use Craft;
 use craft\base\Component;
 
 use craft\commerce\elements\Order;
+use craft\commerce\models\LineItem;
+use craft\commerce\models\OrderAdjustment;
+use craft\commerce\records\TaxRate as TaxRateRecord;
 
 use GuzzleHttp\Exception\RequestException;
 
@@ -217,16 +220,22 @@ class Service extends Component
                 'LineItems' => [],
             ];
 
+            $taxes = $this->_getInvoiceTaxes($organisation, $order);
+
             foreach ($order->getLineItems() as $orderItem) {
+                $lineTax = $taxes['lineItems'][spl_object_id($orderItem)];
+
                 $lineItem = [
                     'AccountCode' => $organisation->accountSales,
                     'Description' => $orderItem->description,
                     'Quantity' => $orderItem->qty,
                 ];
 
-                // If we include tax in our product cost, tell Xero to use `BAS Excluded` tax rate.
-                // Otherwise, automatic tax is calculated in Xero.
-                if ($organisation->accountLineItemTax === 'Inclusive') {
+                // Without a mapped tax rate, tax-inclusive lines use Xero's `BAS Excluded` tax rate.
+                // Otherwise, Xero uses the account's default tax rate.
+                if ($lineTax['type']) {
+                    $lineItem['TaxType'] = $lineTax['type'];
+                } elseif ($organisation->accountLineItemTax === 'Inclusive') {
                     $lineItem['TaxType'] = 'NONE';
                 }
 
@@ -236,8 +245,8 @@ class Service extends Component
                     $lineItem['UnitAmount'] = $this->_format($orderItem->price);
                 }
 
-                if ($tax = $orderItem->getTax()) {
-                    $lineItem['TaxAmount'] = $this->_format($tax);
+                if ($lineTax['amount'] !== null) {
+                    $lineItem['TaxAmount'] = $this->_format($lineTax['amount']);
                 }
 
                 if ($discount = $orderItem->getDiscount()) {
@@ -253,13 +262,19 @@ class Service extends Component
 
             // Commerce can split shipping across several order and line item adjustments, so send its total once.
             if ($shippingCost = $order->getTotalShippingCost()) {
-                $invoice['LineItems'][] = [
+                $shippingLine = [
                     'AccountCode' => $organisation->accountShipping,
                     'Description' => $this->_getShippingDescription($order),
                     'Quantity' => 1,
                     'UnitAmount' => $this->_format($shippingCost),
-                    'TaxType' => 'NONE',
+                    'TaxType' => $taxes['shipping']['type'] ?? 'NONE',
                 ];
+
+                if ($taxes['shipping']['amount'] !== null) {
+                    $shippingLine['TaxAmount'] = $this->_format($taxes['shipping']['amount']);
+                }
+
+                $invoice['LineItems'][] = $shippingLine;
             }
 
             foreach ($order->getOrderAdjustments() as $adjustment) {
@@ -271,7 +286,7 @@ class Service extends Component
                         'UnitAmount' => $this->_format($adjustment->amount),
                         'TaxType' => 'NONE',
                     ];
-                } elseif ($adjustment->type == 'tax' && !$adjustment->included) {
+                } elseif ($adjustment->type == 'tax' && !$adjustment->included && !isset($taxes['absorbed'][spl_object_id($adjustment)])) {
                     $invoice['LineItems'][] = [
                         'AccountCode' => $organisation->accountAdditionalFees,
                         'Description' => $adjustment->name,
@@ -328,6 +343,200 @@ class Service extends Component
     private function _format(float $number, int $precision = 2)
     {
         return number_format($number, $precision, '.', '');
+    }
+
+    private function _getInvoiceTaxes(Organisation $organisation, Order $order): array
+    {
+        $taxes = [
+            'lineItems' => [],
+            'shipping' => ['type' => null, 'amount' => null],
+            'absorbed' => [],
+        ];
+
+        $lineItems = $order->getLineItems();
+
+        if (!$organisation->hasTaxTypeMapping()) {
+            foreach ($lineItems as $lineItem) {
+                $taxes['lineItems'][spl_object_id($lineItem)] = ['type' => null, 'amount' => $lineItem->getTax() ?: null];
+            }
+
+            return $taxes;
+        }
+
+        // Count the tax Xero records for this line amount type: tax added on top, or tax already in the price.
+        $inclusive = $organisation->accountLineItemTax === 'Inclusive';
+        $isCounted = fn(OrderAdjustment $adjustment): bool => $adjustment->included === $inclusive;
+
+        $orderTaxes = array_filter($order->getOrderAdjustments(), fn(OrderAdjustment $adjustment) => $adjustment->type === 'tax');
+        $orderPriceTaxes = array_filter($orderTaxes, fn(OrderAdjustment $adjustment) => $this->_getTaxable($adjustment) === TaxRateRecord::TAXABLE_ORDER_TOTAL_PRICE);
+        $orderShippingTaxes = array_filter($orderTaxes, fn(OrderAdjustment $adjustment) => $this->_getTaxable($adjustment) === TaxRateRecord::TAXABLE_ORDER_TOTAL_SHIPPING);
+
+        // Shipping is one invoice line, so it takes the tax that Commerce charged on shipping across the whole order.
+        $shippingSources = array_values($orderShippingTaxes);
+        $shippingShares = [];
+
+        foreach ($lineItems as $lineItem) {
+            $key = spl_object_id($lineItem);
+            $shippingShares[$key] = 0.0;
+
+            foreach ($this->_getLineItemTaxes($lineItem) as $adjustment) {
+                if (!in_array($this->_getTaxable($adjustment), [TaxRateRecord::TAXABLE_SHIPPING, TaxRateRecord::TAXABLE_PRICE_SHIPPING], true)) {
+                    continue;
+                }
+
+                $shippingSources[] = $adjustment;
+
+                if ($isCounted($adjustment)) {
+                    $shippingShares[$key] += $this->_getShippingTaxShare($lineItem, $adjustment);
+                }
+            }
+        }
+
+        $shippingType = $shippingSources ? $this->_resolveTaxType($organisation, $shippingSources) : $organisation->untaxedTaxType;
+
+        if ($shippingType) {
+            $amount = array_sum($shippingShares);
+
+            foreach ($orderShippingTaxes as $adjustment) {
+                if ($isCounted($adjustment)) {
+                    $amount += $adjustment->amount;
+                    $taxes['absorbed'][spl_object_id($adjustment)] = true;
+                }
+            }
+
+            $taxes['shipping'] = ['type' => $shippingType, 'amount' => round($amount, 2)];
+        }
+
+        // Spread order-level tax across the taxable line items it was charged on, so no separate tax line is needed.
+        $allocated = [];
+
+        if ($orderPriceTaxes && $this->_resolveTaxType($organisation, $orderPriceTaxes)) {
+            $weights = [];
+
+            foreach ($lineItems as $lineItem) {
+                if ($lineItem->getIsTaxable()) {
+                    $weights[spl_object_id($lineItem)] = $lineItem->getTaxableSubtotal(TaxRateRecord::TAXABLE_PRICE);
+                }
+            }
+
+            if (array_sum($weights) != 0) {
+                $amount = 0.0;
+
+                foreach ($orderPriceTaxes as $adjustment) {
+                    if ($isCounted($adjustment)) {
+                        $amount += $adjustment->amount;
+                        $taxes['absorbed'][spl_object_id($adjustment)] = true;
+                    }
+                }
+
+                $allocated = $this->_allocate($amount, $weights);
+            }
+        }
+
+        foreach ($lineItems as $lineItem) {
+            $key = spl_object_id($lineItem);
+            $lineTaxes = $this->_getLineItemTaxes($lineItem);
+
+            $sources = array_filter($lineTaxes, fn(OrderAdjustment $adjustment) => $this->_getTaxable($adjustment) !== TaxRateRecord::TAXABLE_SHIPPING);
+
+            if ($lineItem->getIsTaxable()) {
+                $sources = array_merge($sources, array_values($orderPriceTaxes));
+            }
+
+            $type = $sources ? $this->_resolveTaxType($organisation, $sources) : $organisation->untaxedTaxType;
+
+            // An unmapped tax-inclusive line keeps sending its tax the same way as before mapping existed.
+            if (!$type && $inclusive) {
+                $taxes['lineItems'][$key] = ['type' => null, 'amount' => $lineItem->getTax() ?: null];
+
+                continue;
+            }
+
+            $amount = 0.0;
+
+            foreach ($lineTaxes as $adjustment) {
+                if ($isCounted($adjustment)) {
+                    $amount += $adjustment->amount;
+                }
+            }
+
+            if ($shippingType) {
+                $amount -= $shippingShares[$key];
+            }
+
+            $amount = round($amount + ($allocated[$key] ?? 0), 2);
+
+            // A mapped line always sends its tax, even when it's zero, so Xero doesn't calculate its own.
+            $taxes['lineItems'][$key] = ['type' => $type, 'amount' => $type || $amount ? $amount : null];
+        }
+
+        return $taxes;
+    }
+
+    private function _getLineItemTaxes(LineItem $lineItem): array
+    {
+        return array_values(array_filter($lineItem->getAdjustments(), fn(OrderAdjustment $adjustment) => $adjustment->type === 'tax'));
+    }
+
+    private function _getTaxable(OrderAdjustment $adjustment): ?string
+    {
+        return $adjustment->sourceSnapshot['taxable'] ?? null;
+    }
+
+    private function _getShippingTaxShare(LineItem $lineItem, OrderAdjustment $adjustment): float
+    {
+        if ($this->_getTaxable($adjustment) === TaxRateRecord::TAXABLE_SHIPPING) {
+            return $adjustment->amount;
+        }
+
+        // Tax on price and shipping together is split by how much of the taxable amount is shipping.
+        $taxableAmount = $lineItem->getTaxableSubtotal(TaxRateRecord::TAXABLE_PRICE_SHIPPING);
+
+        if (!$taxableAmount) {
+            return 0.0;
+        }
+
+        return round($adjustment->amount * $lineItem->getShippingCost() / $taxableAmount, 2);
+    }
+
+    private function _resolveTaxType(Organisation $organisation, array $adjustments): ?string
+    {
+        $taxTypes = [];
+
+        foreach ($adjustments as $adjustment) {
+            $taxType = $organisation->getMappedTaxType($adjustment->sourceSnapshot['id'] ?? null);
+
+            if (!$taxType) {
+                return null;
+            }
+
+            $taxTypes[$taxType] = true;
+        }
+
+        // Xero allows one tax rate per line, so differing rates fall back to the default.
+        if (count($taxTypes) > 1) {
+            Xero::info('Commerce tax rates mapped to different Xero tax rates apply to the same invoice line, so it uses the default tax rate.');
+
+            return null;
+        }
+
+        return array_key_first($taxTypes);
+    }
+
+    private function _allocate(float $amount, array $weights): array
+    {
+        $total = array_sum($weights);
+        $lastKey = array_key_last($weights);
+        $allocated = 0.0;
+        $shares = [];
+
+        // The last share takes any rounding remainder so the shares add up exactly.
+        foreach ($weights as $key => $weight) {
+            $shares[$key] = $key === $lastKey ? round($amount - $allocated, 2) : round($amount * $weight / $total, 2);
+            $allocated += $shares[$key];
+        }
+
+        return $shares;
     }
 
     private function _getShippingDescription(Order $order): string

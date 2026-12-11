@@ -101,6 +101,8 @@ class OrganisationsController extends Controller
             'accountAdditionalFees' => $this->request->getParam('accountAdditionalFees'),
             'accountLineItemTax' => $this->request->getParam('accountLineItemTax'),
             'accountInvoiceStatus' => $this->request->getParam('accountInvoiceStatus'),
+            'taxTypeMapping' => $this->request->getParam('taxTypeMapping') ?: [],
+            'untaxedTaxType' => $this->request->getParam('untaxedTaxType') ?: null,
         ]);
 
         if (!$organisationsService->saveOrganisation($organisation)) {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Added
+- Added **Tax Rates** and **Untaxed Items** organisation settings, to map Commerce tax rates to Xero tax rates so each invoice line is sent with the tax Commerce charged on it. ([#8](https://github.com/verbb/xero/issues/8))
+
 ### Fixed
 - Fixed shipping being sent to Xero more than once, or not at all, when Commerce splits an order’s shipping across several adjustments.
 - Fixed tax included in order prices being added to Xero invoices again as an Additional Fees line.

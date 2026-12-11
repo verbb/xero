@@ -156,6 +156,52 @@
         errors: organisation.getErrors('accountLineItemTax'),
     }) }}
 
+    {% set taxTypeMappingRows = organisation.getTaxTypeMappingRows() %}
+
+    {% if taxTypeMappingRows %}
+        {{ forms.editableTableField({
+            label: 'Tax Rates' | t('commerce-xero'),
+            instructions: 'Choose the Xero tax rate for each Commerce tax rate, so invoice lines carry the same tax as the order. Rates that aren’t mapped use the account’s default tax rate in Xero, or no tax when **Line Item Tax** is Inclusive.' | t('commerce-xero'),
+            id: 'taxTypeMapping',
+            name: 'taxTypeMapping',
+            cols: {
+                taxRate: {
+                    heading: 'Commerce Tax Rate' | t('commerce-xero'),
+                    type: 'heading',
+                },
+                appliesTo: {
+                    heading: 'Tax Category' | t('commerce-xero'),
+                    type: 'heading',
+                },
+                zone: {
+                    heading: 'Tax Zone' | t('commerce-xero'),
+                    type: 'heading',
+                },
+                taxType: {
+                    heading: 'Xero Tax Rate' | t('commerce-xero'),
+                    type: 'select',
+                    options: organisation.getTaxTypeOptions(),
+                },
+            },
+            rows: taxTypeMappingRows,
+            staticRows: true,
+            allowAdd: false,
+            allowDelete: false,
+            allowReorder: false,
+            errors: organisation.getErrors('taxTypeMapping'),
+        }) }}
+
+        {{ forms.selectField({
+            label: 'Untaxed Items' | t('commerce-xero'),
+            instructions: 'The Xero tax rate for line items and shipping that Commerce charges no tax on, such as a zero-rated or exempt rate. Leave this empty to use the account’s default tax rate for line items, and no tax for shipping.' | t('commerce-xero'),
+            id: 'untaxedTaxType',
+            name: 'untaxedTaxType',
+            options: organisation.getTaxTypeOptions(),
+            value: organisation.untaxedTaxType,
+            errors: organisation.getErrors('untaxedTaxType'),
+        }) }}
+    {% endif %}
+
     {{ forms.selectField({
         label: 'Invoices Status' | t('commerce-xero'),
         instructions: 'Invoice in Xero are created with this status.' | t('commerce-xero'),

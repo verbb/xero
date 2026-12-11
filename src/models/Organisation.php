@@ -7,10 +7,13 @@ use Craft;
 use craft\base\SavableComponent;
 use craft\base\SavableComponentInterface;
 use craft\helpers\App;
+use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 
 use RuntimeException;
 use Throwable;
+
+use craft\commerce\Plugin as Commerce;
 
 use GuzzleHttp\Exception\RequestException;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
@@ -53,10 +56,13 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
     public ?string $accountAdditionalFees = null;
     public ?string $accountLineItemTax = 'Inclusive';
     public ?string $accountInvoiceStatus = 'AUTHORISED';
+    public ?string $untaxedTaxType = null;
     public ?int $sortOrder = null;
     public ?string $uid = null;
 
     private array $_accounts = [];
+    private ?array $_taxRates = null;
+    private array $_taxTypeMapping = [];
     private ?Tenant $_tenant = null;
     private ?Profile $_profile = null;
 
@@ -286,6 +292,114 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
         return null;
     }
 
+    public function getTaxTypeMapping(): array
+    {
+        return $this->_taxTypeMapping;
+    }
+
+    public function setTaxTypeMapping(array|string|null $value): void
+    {
+        if (is_string($value)) {
+            $value = Json::decodeIfJson($value);
+        }
+
+        $this->_taxTypeMapping = [];
+
+        foreach ((array)$value as $taxRateId => $taxType) {
+            // Editable table rows post each Xero tax type inside its own column.
+            if (is_array($taxType)) {
+                $taxType = $taxType['taxType'] ?? null;
+            }
+
+            if (is_string($taxType) && $taxType !== '') {
+                $this->_taxTypeMapping[(string)$taxRateId] = $taxType;
+            }
+        }
+    }
+
+    public function hasTaxTypeMapping(): bool
+    {
+        return $this->_taxTypeMapping || $this->untaxedTaxType;
+    }
+
+    public function getMappedTaxType(int|string|null $taxRateId): ?string
+    {
+        if ($taxRateId === null) {
+            return null;
+        }
+
+        return $this->_taxTypeMapping[(string)$taxRateId] ?? null;
+    }
+
+    public function getTaxRates(): array
+    {
+        if ($this->_taxRates !== null) {
+            return $this->_taxRates;
+        }
+
+        $this->_taxRates = [];
+
+        try {
+            $response = $this->tenantRequest('GET', 'api.xro/2.0/TaxRates');
+
+            foreach ($response['TaxRates'] ?? [] as $taxRate) {
+                // Only active rates that Xero allows on sales can be used on an invoice.
+                if (($taxRate['Status'] ?? null) !== 'ACTIVE' || !($taxRate['CanApplyToRevenue'] ?? false)) {
+                    continue;
+                }
+
+                $this->_taxRates[] = [
+                    'type' => $taxRate['TaxType'],
+                    'name' => $taxRate['Name'] ?? $taxRate['TaxType'],
+                    'rate' => (float)($taxRate['DisplayTaxRate'] ?? 0),
+                ];
+            }
+        } catch (Throwable $e) {
+            $this->_logApiError($e);
+        }
+
+        return $this->_taxRates;
+    }
+
+    public function getTaxTypeOptions(): array
+    {
+        $options = [];
+
+        foreach ($this->getTaxRates() as $taxRate) {
+            $options[] = ['label' => $taxRate['name'] . ' (' . $this->_formatRate($taxRate['rate']) . ')', 'value' => $taxRate['type']];
+        }
+
+        usort($options, fn($a, $b) => strcmp($a['label'], $b['label']));
+
+        return array_merge([['label' => Craft::t('commerce-xero', 'Not mapped'), 'value' => '']], $options);
+    }
+
+    public function getTaxTypeMappingRows(): array
+    {
+        $commerce = Commerce::getInstance();
+        $stores = $commerce->getStores()->getAllStores();
+        $rows = [];
+
+        foreach ($stores as $store) {
+            foreach ($commerce->getTaxRates()->getAllTaxRates($store->id) as $taxRate) {
+                $name = $taxRate->name . ' (' . $this->_formatRate($taxRate->rate * 100) . ')';
+
+                if ($stores->count() > 1) {
+                    $name = $store->getName() . ': ' . $name;
+                }
+
+                $rows[(string)$taxRate->id] = [
+                    'taxRate' => $name,
+                    'appliesTo' => $taxRate->getTaxCategory()?->name ?? Craft::t('commerce-xero', 'Whole order'),
+                    'zone' => $taxRate->getIsEverywhere() ? Craft::t('commerce-xero', 'Everywhere') : $taxRate->getTaxZone()?->name,
+                    'taxType' => $this->getMappedTaxType($taxRate->id) ?? '',
+                ];
+            }
+        }
+
+        return $rows;
+    }
+
     public function afterFetchAccessToken(Token $token): void
     {
         $accessToken = $token?->getToken() ?? null;
@@ -320,6 +434,11 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
 
     // Private Methods
     // =========================================================================
+
+    private function _formatRate(float $rate): string
+    {
+        return rtrim(rtrim(number_format($rate, 4, '.', ''), '0'), '.') . '%';
+    }
 
     private function _revokeConnection(Token $token, string $connectionId): bool
     {

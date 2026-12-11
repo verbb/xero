@@ -49,6 +49,8 @@ class Install extends Migration
             'accountAdditionalFees' => $this->string(),
             'accountLineItemTax' => $this->string(),
             'accountInvoiceStatus' => $this->string(),
+            'taxTypeMapping' => $this->text(),
+            'untaxedTaxType' => $this->string(),
             'sortOrder' => $this->smallInteger()->unsigned(),
             'dateCreated' => $this->dateTime()->notNull(),
             'dateUpdated' => $this->dateTime()->notNull(),

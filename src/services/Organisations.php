@@ -160,6 +160,8 @@ class Organisations extends Component
         $organisationRecord->accountAdditionalFees = $organisation->accountAdditionalFees;
         $organisationRecord->accountLineItemTax = $organisation->accountLineItemTax;
         $organisationRecord->accountInvoiceStatus = $organisation->accountInvoiceStatus;
+        $organisationRecord->taxTypeMapping = Json::encode($organisation->taxTypeMapping);
+        $organisationRecord->untaxedTaxType = $organisation->untaxedTaxType;
 
         if ($isNewOrganisation) {
             $maxSortOrder = (new Query())
@@ -351,6 +353,8 @@ class Organisations extends Component
                 'accountAdditionalFees',
                 'accountLineItemTax',
                 'accountInvoiceStatus',
+                'taxTypeMapping',
+                'untaxedTaxType',
                 'sortOrder',
                 'dateCreated',
                 'dateUpdated',

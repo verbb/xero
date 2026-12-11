@@ -18,6 +18,18 @@ Once an organisation is connected the plugin allows you to map your Chart of Acc
 
 ![Mapping Commerce totals to Xero accounts](../../screenshots/account-mappings.png)
 
+### Tax Rates
+By default, Xero applies each account's default tax rate to invoice lines. If your store charges different rates on different products, such as standard-rated and zero-rated goods, map each Commerce tax rate to a Xero tax rate under **Tax Rates** in the organisation's settings. Each invoice line is then sent with the Xero tax rate that matches the tax Commerce charged on it, along with Commerce's tax amount, so the invoice total in Xero matches the order.
+
+Use **Untaxed Items** to choose the Xero tax rate for line items and shipping that Commerce charged no tax on, such as a zero-rated or exempt rate.
+
+A few things to keep in mind:
+
+- Set **Line Item Tax** to match your Commerce tax rates. Use Inclusive when your tax rates are included in the price, and Exclusive when tax is added on top.
+- Shipping is sent as a single line, and takes the Xero tax rate of the Commerce tax rates charged on shipping.
+- Tax rates charged on the whole order are spread across the taxable line items, instead of being sent as a separate Additional Fees line.
+- Xero allows one tax rate per invoice line. If a line has several Commerce tax rates that map to different Xero tax rates, or any of its rates aren't mapped, that line uses the account's default tax rate (or no tax when **Line Item Tax** is Inclusive).
+
 By default, all fully paid orders will be pushed into the Craft Queue with a delay of 30 seconds, after which the invoice will be sent to Xero.
 
 You can exclude orders paid with specific payment gateways via **Settings → Excluded Gateways**, or by setting `excludedGateways` in your [config file](../get-started/configuration.md). For more custom filtering, use the [`beforeSendOrder`](../developers/events.md#the-beforesendorder-event) event.
