@@ -89,27 +89,46 @@ class OrganisationsController extends Controller
             }
         }
 
+        // The account and subscription fields are only shown for a connected organisation, so keep the saved value of
+        // any field that wasn't posted, such as when a disconnected organisation is saved.
+        $param = function(string $name) use ($oldOrganisation): mixed {
+            $value = $this->request->getBodyParam($name);
+
+            return $value === null && $oldOrganisation ? $oldOrganisation->$name : $value;
+        };
+
+        $planAccounts = $param('subscriptionPlanAccounts') ?: [];
+
+        // Archived plans without a saved account aren't listed, so keep the accounts of any plan that wasn't posted.
+        if ($oldOrganisation && is_array($planAccounts)) {
+            foreach ($oldOrganisation->subscriptionPlanAccounts as $planId => $account) {
+                if (!array_key_exists($planId, $planAccounts)) {
+                    $planAccounts[$planId] = $account;
+                }
+            }
+        }
+
         $organisation = new Organisation([
             'id' => $organisationId,
             'enabled' => (bool)$this->request->getParam('enabled'),
-            'createPayments' => (bool)$this->request->getParam('createPayments'),
-            'updateInventory' => (bool)$this->request->getParam('updateInventory'),
-            'accountSales' => $this->request->getParam('accountSales'),
-            'accountReceivable' => $this->request->getParam('accountReceivable'),
-            'accountShipping' => $this->request->getParam('accountShipping'),
-            'accountRounding' => $this->request->getParam('accountRounding'),
-            'accountDiscounts' => $this->request->getParam('accountDiscounts'),
-            'accountAdditionalFees' => $this->request->getParam('accountAdditionalFees'),
-            'accountLineItemTax' => $this->request->getParam('accountLineItemTax'),
-            'accountInvoiceStatus' => $this->request->getParam('accountInvoiceStatus'),
-            'taxTypeMapping' => $this->request->getParam('taxTypeMapping') ?: [],
-            'untaxedTaxType' => $this->request->getParam('untaxedTaxType') ?: null,
-            'sendSubscriptionPayments' => (bool)$this->request->getParam('sendSubscriptionPayments'),
+            'createPayments' => (bool)$param('createPayments'),
+            'updateInventory' => (bool)$param('updateInventory'),
+            'accountSales' => $param('accountSales'),
+            'accountReceivable' => $param('accountReceivable'),
+            'accountShipping' => $param('accountShipping'),
+            'accountRounding' => $param('accountRounding'),
+            'accountDiscounts' => $param('accountDiscounts'),
+            'accountAdditionalFees' => $param('accountAdditionalFees'),
+            'accountLineItemTax' => $param('accountLineItemTax'),
+            'accountInvoiceStatus' => $param('accountInvoiceStatus'),
+            'taxTypeMapping' => $param('taxTypeMapping') ?: [],
+            'untaxedTaxType' => $param('untaxedTaxType') ?: null,
+            'sendSubscriptionPayments' => (bool)$param('sendSubscriptionPayments'),
             'subscriptionsEnabledDate' => $oldOrganisation?->subscriptionsEnabledDate,
-            'accountSubscriptions' => $this->request->getParam('accountSubscriptions') ?: null,
-            'subscriptionLineItemTax' => $this->request->getParam('subscriptionLineItemTax') ?: 'Inclusive',
-            'subscriptionTaxType' => $this->request->getParam('subscriptionTaxType') ?: null,
-            'subscriptionPlanAccounts' => $this->request->getParam('subscriptionPlanAccounts') ?: [],
+            'accountSubscriptions' => $param('accountSubscriptions') ?: null,
+            'subscriptionLineItemTax' => $param('subscriptionLineItemTax') ?: 'Inclusive',
+            'subscriptionTaxType' => $param('subscriptionTaxType') ?: null,
+            'subscriptionPlanAccounts' => $planAccounts,
         ]);
 
         if (!$organisationsService->saveOrganisation($organisation)) {

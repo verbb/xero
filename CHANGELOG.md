@@ -18,6 +18,7 @@
 ### Fixed
 - Fixed organisations failing to connect with Xero apps created since March 2026, which no longer accept the broad `accounting.transactions` scope. The plugin now requests Xero’s `accounting.invoices` and `accounting.payments` scopes. Organisations that are already connected keep working, but need to be [reconnected](https://verbb.io/craft-plugins/xero/docs/v3/feature-tour/usage#reconnecting-older-organisations) before Xero retires the broad scope in September 2027.
 - Fixed connecting an organisation signing you out of the control panel when `sameSiteCookieValue` is set to `Strict`. ([#14](https://github.com/verbb/xero/issues/14))
+- Fixed saving an organisation that isn’t connected clearing its account mappings and payment settings.
 - Fixed shipping being sent to Xero more than once, or not at all, when Commerce splits an order’s shipping across several adjustments.
 - Fixed tax included in order prices being added to Xero invoices again as an Additional Fees line.
 

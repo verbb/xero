@@ -146,5 +146,6 @@ return [
   'Your organisations will be listed here once you add the first one. Each step ticks itself off once it’s done.' => 'Your organisations will be listed here once you add the first one. Each step ticks itself off once it’s done.',
   '{description} ({start} to {end})' => '{description} ({start} to {end})',
   '{done} of {total} done' => '{done} of {total} done',
+  '{name} (archived)' => '{name} (archived)',
   '{plan} subscription' => '{plan} subscription',
 ];

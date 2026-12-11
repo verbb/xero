@@ -387,10 +387,24 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
     {
         $rows = [];
 
-        foreach (Commerce::getInstance()->getPlans()->getAllPlans() as $plan) {
+        $plansService = Commerce::getInstance()->getPlans();
+        $plans = $plansService->getAllPlans();
+
+        // Archived plans can still bill existing subscribers, so list any that have their own account.
+        foreach (array_keys($this->_subscriptionPlanAccounts) as $planId) {
+            $plan = $plansService->getPlanById((int)$planId);
+
+            if ($plan && $plan->isArchived) {
+                $plans[] = $plan;
+            }
+        }
+
+        foreach ($plans as $plan) {
+            $name = $plan->isArchived ? Craft::t('commerce-xero', '{name} (archived)', ['name' => $plan->name]) : $plan->name;
+
             $rows[(string)$plan->id] = [
                 // Craft outputs editable table heading cells as raw HTML.
-                'plan' => Html::encode($plan->name),
+                'plan' => Html::encode($name),
                 'account' => $this->_subscriptionPlanAccounts[(string)$plan->id] ?? '',
             ];
         }
