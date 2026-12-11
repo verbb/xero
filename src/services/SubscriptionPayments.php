@@ -846,6 +846,17 @@ class SubscriptionPayments extends Component
         $service = Xero::$plugin->getService();
         $data = $payment->getData();
         $lineAmountTypes = $organisation->subscriptionLineItemTax ?: 'Inclusive';
+
+        // Without tax from the gateway, the amount charged is the whole price. Sending it as exclusive would have Xero
+        // add tax on top, so the invoice would be more than the subscriber paid.
+        if ($lineAmountTypes === 'Exclusive' && empty($data['taxReported'])) {
+            $lineAmountTypes = 'Inclusive';
+
+            Xero::info('Sending subscription payment #{id} with tax-inclusive lines, as its gateway didn’t report tax.', [
+                'id' => $payment->id,
+            ]);
+        }
+
         $exclusive = $lineAmountTypes === 'Exclusive';
         $noTax = $lineAmountTypes === 'NoTax';
         $accountCode = $organisation->getSubscriptionAccount($subscription->planId);

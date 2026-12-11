@@ -41,7 +41,7 @@ Your choice of **Subscription Line Item Tax** decides how Xero reads each line's
 
 Use Inclusive when your plan prices include tax, such as an Australian plan priced at $33 including GST. Xero works out the tax inside each line, so the invoice total matches the amount the subscriber paid. Inclusive is also the right choice when your gateway doesn't calculate tax at all, because the plan price is then the whole amount charged.
 
-Use Exclusive when tax is added on top of your plan prices, such as when Stripe Tax adds sales tax at checkout. Each line is sent without tax and Xero adds it.
+Use Exclusive when tax is added on top of your plan prices, such as when Stripe Tax adds sales tax at checkout. Each line is sent without tax and Xero adds it. A payment whose gateway didn't report tax is sent as Inclusive instead, because the amount charged is the whole price and Xero would otherwise add tax on top of it.
 
 Use No tax when you don't account for tax on subscriptions. Lines are sent at the full amount charged, with no tax rate.
 

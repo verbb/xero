@@ -248,7 +248,7 @@
 
         {{ forms.selectField({
             label: 'Subscription Line Item Tax' | t('commerce-xero'),
-            instructions: 'Whether subscription invoice lines include tax. Use Inclusive when subscription prices include tax, or when your gateway doesn’t report tax, so the invoice total matches the amount charged.' | t('commerce-xero'),
+            instructions: 'Whether subscription invoice lines include tax. Use Inclusive when subscription prices include tax. Payments from a gateway that doesn’t report tax are always sent as Inclusive, so the invoice total matches the amount charged.' | t('commerce-xero'),
             id: 'subscriptionLineItemTax',
             name: 'subscriptionLineItemTax',
             options: [

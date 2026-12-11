@@ -64,7 +64,8 @@ class CommerceStripeSource extends CommerceGenericSource
         if ($lines === null) {
             // Without a full set of lines that add up to the total, send the plan as one line so Xero still matches Stripe.
             $tax = $taxReported ? (int)$invoice['tax'] : 0;
-            $line = $this->getPlanLine($subscription, ($total - $tax) / $divisor, $this->_toDateTime($invoice['period_start'] ?? null), $this->_toDateTime($invoice['period_end'] ?? null));
+            [$periodStart, $periodEnd] = $this->_getSubscriptionPeriod($invoice);
+            $line = $this->getPlanLine($subscription, ($total - $tax) / $divisor, $periodStart, $periodEnd);
             $line['tax'] = $taxReported ? $tax / $divisor : null;
             $lines = [$line];
         }
@@ -161,6 +162,21 @@ class CommerceStripeSource extends CommerceGenericSource
         }
 
         return $lines;
+    }
+
+    /**
+     * The billing period from the invoice's subscription line. The invoice's own period looks back to the previous
+     * one, so it doesn't describe what was charged for.
+     */
+    private function _getSubscriptionPeriod(array $invoice): array
+    {
+        foreach ($invoice['lines']['data'] ?? [] as $stripeLine) {
+            if (($stripeLine['type'] ?? null) === 'subscription' && empty($stripeLine['proration'])) {
+                return [$this->_toDateTime($stripeLine['period']['start'] ?? null), $this->_toDateTime($stripeLine['period']['end'] ?? null)];
+            }
+        }
+
+        return [null, null];
     }
 
     private function _getSubunits(string $currency): int
