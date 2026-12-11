@@ -8,6 +8,9 @@ Navigate to **Organisations** to create an Organisation, and save it. Click the 
 
 Create multiple organisations as required, every enabled organisation will be used to send data to.
 
+### Reconnecting Older Organisations
+Xero retires its broad `accounting.transactions` permission in September 2027. Organisations connected with that permission keep working until then, but you'll need to reconnect each one before that date so it's granted Xero's newer `accounting.invoices` and `accounting.payments` permissions. Edit the organisation, click **Disconnect**, then click **Connect** and authorise with Xero again. Your account and tax rate mappings are kept.
+
 ## Organisation Settings
 Once an organisation is connected the plugin allows you to map your Chart of Accounts (Account Codes) including:
 

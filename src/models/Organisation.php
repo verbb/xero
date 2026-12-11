@@ -424,7 +424,9 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
                 'email',
                 'profile',
                 'offline_access',
-                'accounting.transactions',
+                // Xero apps created from March 2026 reject the broad `accounting.transactions` scope.
+                'accounting.invoices',
+                'accounting.payments',
                 'accounting.settings',
                 'accounting.contacts',
             ],
