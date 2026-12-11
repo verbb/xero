@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.2.0 - 2026-12-11
 
 ### Added
 - Added support for sending Commerce subscription payments to Xero. Each paid charge is sent as an invoice and payment, using the Stripe invoice’s number, lines and tax for subscriptions billed through Stripe. Turn on **Send Subscription Payments** in an organisation’s settings to start. ([#2](https://github.com/verbb/xero/issues/2))
