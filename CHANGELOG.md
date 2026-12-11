@@ -7,7 +7,11 @@
 - Added the order’s billing and shipping addresses to new Xero contacts. ([#7](https://github.com/verbb/xero/issues/7))
 - Added the `beforeCreateContact`, `beforeCreateInvoice` and `beforeCreatePayment` events, to change the data sent to Xero.
 
+### Changed
+- Update the minimum Auth requirement to `2.0.63`.
+
 ### Fixed
+- Fixed connecting an organisation signing you out of the control panel when `sameSiteCookieValue` is set to `Strict`. ([#14](https://github.com/verbb/xero/issues/14))
 - Fixed shipping being sent to Xero more than once, or not at all, when Commerce splits an order’s shipping across several adjustments.
 - Fixed tax included in order prices being added to Xero invoices again as an Additional Fees line.
 

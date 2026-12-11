@@ -75,6 +75,11 @@ class AuthController extends Controller
     {
         $oauth = Auth::getInstance()->getOAuth();
 
+        // Reload Xero's cross-site redirect from this site first, so a `SameSite=Strict` session cookie is sent.
+        if ($response = $oauth->reloadCrossSiteCallback()) {
+            return $response;
+        }
+
         if ($response = $oauth->prepareCallback('commerce-xero')) {
             return $response;
         }
@@ -98,6 +103,7 @@ class AuthController extends Controller
 
         if (!$mutex->acquire($lockName, Organisations::CONNECTION_LOCK_TIMEOUT)) {
             Session::setError('commerce-xero', Craft::t('commerce-xero', 'Unable to connect organisation “{organisation}”. Please try again.', ['organisation' => $organisationId]), true);
+
             return $this->redirect($origin);
         }
 
@@ -164,6 +170,7 @@ class AuthController extends Controller
             // Keep the local credentials until Xero confirms the connection is revoked.
             if (!$organisation->revokeConnection()) {
                 $organisation->addError('id', Craft::t('commerce-xero', 'Couldn’t disconnect this organisation from Xero. Please try again.'));
+
                 return $this->asModelFailure($organisation, Craft::t('commerce-xero', 'Couldn’t disconnect from Xero.'), 'organisation');
             }
 
