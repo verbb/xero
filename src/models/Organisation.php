@@ -7,6 +7,7 @@ use Craft;
 use craft\base\SavableComponent;
 use craft\base\SavableComponentInterface;
 use craft\helpers\App;
+use craft\helpers\Html;
 use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 
@@ -388,7 +389,8 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
 
         foreach (Commerce::getInstance()->getPlans()->getAllPlans() as $plan) {
             $rows[(string)$plan->id] = [
-                'plan' => $plan->name,
+                // Craft outputs editable table heading cells as raw HTML.
+                'plan' => Html::encode($plan->name),
                 'account' => $this->_subscriptionPlanAccounts[(string)$plan->id] ?? '',
             ];
         }
@@ -453,10 +455,11 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
                     $name = $store->getName() . ': ' . $name;
                 }
 
+                // Craft outputs editable table heading cells as raw HTML.
                 $rows[(string)$taxRate->id] = [
-                    'taxRate' => $name,
-                    'appliesTo' => $taxRate->getTaxCategory()?->name ?? Craft::t('commerce-xero', 'Whole order'),
-                    'zone' => $taxRate->getIsEverywhere() ? Craft::t('commerce-xero', 'Everywhere') : $taxRate->getTaxZone()?->name,
+                    'taxRate' => Html::encode($name),
+                    'appliesTo' => Html::encode($taxRate->getTaxCategory()?->name ?? Craft::t('commerce-xero', 'Whole order')),
+                    'zone' => Html::encode($taxRate->getIsEverywhere() ? Craft::t('commerce-xero', 'Everywhere') : $taxRate->getTaxZone()?->name),
                     'taxType' => $this->getMappedTaxType($taxRate->id) ?? '',
                 ];
             }
