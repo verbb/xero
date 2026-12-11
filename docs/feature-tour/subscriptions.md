@@ -77,7 +77,7 @@ To change the contact, invoice or payment sent for a subscription, or to stop so
 
 Gateways sometimes report a payment before Commerce has finished saving a new subscription, and Commerce drops that payment. To catch this, the plugin checks each new subscription's payment history with the gateway five minutes after it starts, and sends anything that was missed.
 
-For anything else that slips through, such as payments made while the queue was stopped, run the `reconcile` command from your Craft project's directory. It checks every subscription's payments and queues any that haven't been sent yet. Running it again is safe, because payments that were already sent are skipped.
+For anything else that slips through, such as payments made while the queue was stopped, run the `reconcile` command from your Craft project's directory. It checks every subscription's payments and queues any that haven't been sent yet. It also queues payments still Pending an hour after they were last tried, and retries Failed payments up to 5 times in all. After that, fix the cause and click **Retry** in the subscription's Xero panel. Running it again is safe, because payments that were already sent are skipped.
 
 ```shell
 php craft commerce-xero/subscriptions/reconcile

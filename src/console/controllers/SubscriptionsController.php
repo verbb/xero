@@ -112,7 +112,7 @@ class SubscriptionsController extends Controller
     }
 
     /**
-     * Finds paid subscription payments that haven’t been sent to Xero yet and queues them to send.
+     * Finds paid subscription payments that haven’t been sent to Xero yet, including sends that stalled or failed, and queues them to send.
      */
     public function actionReconcile(): int
     {
@@ -147,10 +147,19 @@ class SubscriptionsController extends Controller
 
             $queued = $service->reconcileSubscription($subscription, $since, $this->refresh);
         } else {
-            $queued = $service->reconcile($since, $this->refresh);
+            $errors = [];
+            $queued = $service->reconcile($since, $this->refresh, $errors);
         }
 
         $this->stdout('Queued ' . $queued . ' subscription ' . ($queued === 1 ? 'payment' : 'payments') . ' to send to Xero.' . PHP_EOL, Console::FG_GREEN);
+
+        if (!empty($errors)) {
+            foreach ($errors as $subscriptionId => $message) {
+                $this->stderr('Unable to check subscription #' . $subscriptionId . ': ' . $message . PHP_EOL, Console::FG_RED);
+            }
+
+            return ExitCode::UNSPECIFIED_ERROR;
+        }
 
         return ExitCode::OK;
     }

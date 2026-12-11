@@ -64,6 +64,12 @@ class SubscriptionPayments extends Component
     public const RECONCILE_DELAY = 300;
     public const DEFAULT_RETRY_AFTER = 60;
 
+    // Seconds before a send that hasn't finished is treated as lost, so checking for missed payments queues it again.
+    public const STALLED_AFTER = 3600;
+
+    // Times a failed send is tried before checking for missed payments stops retrying it.
+    public const MAX_AUTOMATIC_ATTEMPTS = 5;
+
 
     // Public Methods
     // =========================================================================
@@ -223,8 +229,19 @@ class SubscriptionPayments extends Component
                 continue;
             }
 
-            if ($this->_capturePayment($subscription, $payment, null, $since)['queued']) {
-                $queued++;
+            // One payment that can't be tracked shouldn't stop the subscription's other payments being checked.
+            try {
+                if ($this->_capturePayment($subscription, $payment, null, $since)['queued']) {
+                    $queued++;
+                }
+            } catch (Throwable $e) {
+                Xero::error('Unable to check payment “{reference}” for subscription #{id}: “{message}” {file}:{line}', [
+                    'reference' => $payment->paymentReference,
+                    'id' => $subscription->id,
+                    'message' => $e->getMessage(),
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                ]);
             }
         }
 
@@ -233,8 +250,11 @@ class SubscriptionPayments extends Component
 
     /**
      * Checks every subscription that could have payments to send, and returns how many payments were queued.
+     *
+     * A subscription that can't be checked, such as one whose gateway was removed, is logged and added to `$errors`
+     * by subscription ID, and the rest are still checked.
      */
-    public function reconcile(?DateTime $since = null, bool $refresh = false): int
+    public function reconcile(?DateTime $since = null, bool $refresh = false, array &$errors = []): int
     {
         $organisations = $this->getSendingOrganisations();
 
@@ -259,7 +279,18 @@ class SubscriptionPayments extends Component
                 continue;
             }
 
-            $queued += $this->reconcileSubscription($subscription, $since, $refresh);
+            try {
+                $queued += $this->reconcileSubscription($subscription, $since, $refresh);
+            } catch (Throwable $e) {
+                $errors[$subscription->id] = $e->getMessage();
+
+                Xero::error('Unable to check subscription #{id} for payments to send: “{message}” {file}:{line}', [
+                    'id' => $subscription->id,
+                    'message' => $e->getMessage(),
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                ]);
+            }
         }
 
         return $queued;
@@ -465,13 +496,38 @@ class SubscriptionPayments extends Component
         $trackedPayment = $existing ?? $this->_insertPayment($trackedPayment);
         $result['payment'] = $trackedPayment;
 
-        // A payment that's already tracked only needs sending again for an organisation that turned sending on since.
-        if ($this->_addOrganisationRows($trackedPayment, $organisations)) {
+        // A payment that's already tracked only needs sending again for an organisation that turned sending on since,
+        // or one whose send stalled or failed, such as when its queue job was removed.
+        if ($this->_addOrganisationRows($trackedPayment, $organisations) || $this->_hasStalledRows($trackedPayment, $organisations)) {
             $this->queueSend($trackedPayment, self::SEND_DELAY);
             $result['queued'] = true;
         }
 
         return $result;
+    }
+
+    private function _hasStalledRows(SubscriptionPayment $payment, array $organisations): bool
+    {
+        $organisationIds = array_map(fn(Organisation $organisation) => $organisation->id, $organisations);
+        $cutoff = new DateTime('-' . self::STALLED_AFTER . ' seconds');
+
+        foreach ($payment->getOrganisationRows() as $row) {
+            // Recent rows may still have a send job waiting in the queue.
+            if (!in_array($row->organisationId, $organisationIds, false) || !$row->dateUpdated || $row->dateUpdated > $cutoff) {
+                continue;
+            }
+
+            if ($row->status === SubscriptionPaymentOrganisation::STATUS_PENDING) {
+                return true;
+            }
+
+            // Stop retrying sends that keep failing, such as from an account code Xero rejects, until someone retries by hand.
+            if ($row->status === SubscriptionPaymentOrganisation::STATUS_FAILED && $row->attempts < self::MAX_AUTOMATIC_ATTEMPTS) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function _getOrganisationsForPayment(SubscriptionPayment $payment, ?DateTime $since): array

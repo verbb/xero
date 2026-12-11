@@ -37,7 +37,9 @@ php craft commerce-xero/subscriptions/send --payment-id=42
 ::: reference
 ### `commerce-xero/subscriptions/reconcile`
 
-Checks subscriptions for paid payments that haven’t been sent to Xero yet, and queues them to send. Run it after the queue has been stopped, or daily from cron to catch anything missed. Payments that were already sent are skipped, so it’s safe to run as often as you like. Free trials, failed charges and subscriptions billed through an excluded gateway are never sent.
+Checks subscriptions for paid payments that haven’t been sent to Xero yet, and queues them to send. This includes payments still Pending an hour after they were last tried, such as when their queue job was removed, and Failed payments, which are retried up to 5 times in all. Run it after the queue has been stopped, or daily from cron to catch anything missed. Payments that were already sent are skipped, so it’s safe to run as often as you like. Free trials, failed charges and subscriptions billed through an excluded gateway are never sent.
+
+A subscription that can’t be checked, such as one billed through a gateway that has since been removed, is reported and skipped, and the command exits with an error once it has checked the rest.
 
 | Option | Description | Default |
 | --- | --- | --- |
