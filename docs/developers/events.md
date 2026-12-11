@@ -36,6 +36,62 @@ Event::on(Service::class, Service::EVENT_AFTER_SEND_ORDER, function(OrderEvent $
 });
 ```
 
+## Xero Data Events
+
+### The `beforeCreateContact` Event
+The event that is triggered before a new contact is created in Xero, when no contact with the order’s email exists yet. Event handlers can change the contact data sent to Xero, including the billing and shipping addresses.
+
+```php
+use verbb\xero\events\ContactEvent;
+use verbb\xero\services\Service;
+
+use yii\base\Event;
+
+Event::on(Service::class, Service::EVENT_BEFORE_CREATE_CONTACT, function(ContactEvent $event) {
+    $order = $event->order;
+    $organisation = $event->organisation;
+
+    // Give the contact an account number in Xero
+    $event->contact['AccountNumber'] = 'WEB-' . $order->customerId;
+});
+```
+
+### The `beforeCreateInvoice` Event
+The event that is triggered before an invoice is created in Xero. Event handlers can change the invoice data sent to Xero, such as its line items or reference.
+
+```php
+use verbb\xero\events\InvoiceEvent;
+use verbb\xero\services\Service;
+
+use yii\base\Event;
+
+Event::on(Service::class, Service::EVENT_BEFORE_CREATE_INVOICE, function(InvoiceEvent $event) {
+    $order = $event->order;
+    $organisation = $event->organisation;
+
+    // Show the order's reference on the invoice
+    $event->invoice['Reference'] = $order->reference;
+});
+```
+
+### The `beforeCreatePayment` Event
+The event that is triggered before a payment is created in Xero. Event handlers can change the payment data sent to Xero.
+
+```php
+use verbb\xero\events\PaymentEvent;
+use verbb\xero\services\Service;
+
+use yii\base\Event;
+
+Event::on(Service::class, Service::EVENT_BEFORE_CREATE_PAYMENT, function(PaymentEvent $event) {
+    $order = $event->order;
+    $organisation = $event->organisation;
+
+    // Use the order's reference for the payment
+    $event->payment['Reference'] = $order->reference;
+});
+```
+
 ## Organisation Events
 
 ### The `beforeSaveOrganisation` Event

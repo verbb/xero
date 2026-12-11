@@ -30,6 +30,10 @@ A few things to keep in mind:
 - Tax rates charged on the whole order are spread across the taxable line items, instead of being sent as a separate Additional Fees line.
 - Xero allows one tax rate per invoice line. If a line has several Commerce tax rates that map to different Xero tax rates, or any of its rates aren't mapped, that line uses the account's default tax rate (or no tax when **Line Item Tax** is Inclusive).
 
+## Customers
+Each order is sent to the Xero contact with the same email address as the customer. When there isn't one yet, a new contact is created with the order's billing address as its postal address and its shipping address as its street address. Existing contacts aren't changed, so any details you edit in Xero are kept. To change the contact details sent to Xero, use the [`beforeCreateContact`](../developers/events.md#the-beforecreatecontact-event) event.
+
+## Sending Orders
 By default, all fully paid orders will be pushed into the Craft Queue with a delay of 30 seconds, after which the invoice will be sent to Xero.
 
 You can exclude orders paid with specific payment gateways via **Settings → Excluded Gateways**, or by setting `excludedGateways` in your [config file](../get-started/configuration.md). For more custom filtering, use the [`beforeSendOrder`](../developers/events.md#the-beforesendorder-event) event.

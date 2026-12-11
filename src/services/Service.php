@@ -2,12 +2,16 @@
 namespace verbb\xero\services;
 
 use verbb\xero\Xero;
+use verbb\xero\events\ContactEvent;
+use verbb\xero\events\InvoiceEvent;
 use verbb\xero\events\OrderEvent;
+use verbb\xero\events\PaymentEvent;
 use verbb\xero\models\Account;
 use verbb\xero\models\Organisation;
 
 use Craft;
 use craft\base\Component;
+use craft\elements\Address;
 
 use craft\commerce\elements\Order;
 use craft\commerce\models\LineItem;
@@ -26,6 +30,9 @@ class Service extends Component
 
     public const EVENT_BEFORE_SEND_ORDER = 'beforeSendOrder';
     public const EVENT_AFTER_SEND_ORDER = 'afterSendOrder';
+    public const EVENT_BEFORE_CREATE_CONTACT = 'beforeCreateContact';
+    public const EVENT_BEFORE_CREATE_INVOICE = 'beforeCreateInvoice';
+    public const EVENT_BEFORE_CREATE_PAYMENT = 'beforeCreatePayment';
 
 
     // Public Methods
@@ -182,14 +189,29 @@ class Service extends Component
 
             $contact = $response['Contacts'][0] ?? [];
 
+            // Addresses are only set on new contacts, so changes made to a contact in Xero are kept.
             if (!$contact) {
+                $newContact = [
+                    'Name' => $contactName,
+                    'FirstName' => $contactFirstName,
+                    'LastName' => $contactLastName,
+                    'EmailAddress' => $contactEmail,
+                ];
+
+                if ($addresses = $this->_getContactAddresses($order)) {
+                    $newContact['Addresses'] = $addresses;
+                }
+
+                // Fire a 'beforeCreateContact' event
+                $event = new ContactEvent([
+                    'organisation' => $organisation,
+                    'order' => $order,
+                    'contact' => $newContact,
+                ]);
+                $this->trigger(self::EVENT_BEFORE_CREATE_CONTACT, $event);
+
                 $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Contacts', [
-                    'json' => [
-                        'Name' => $contactName,
-                        'FirstName' => $contactFirstName,
-                        'LastName' => $contactLastName,
-                        'EmailAddress' => $contactEmail,
-                    ],
+                    'json' => $event->contact,
                 ]);
 
                 $contact = $response['Contacts'][0] ?? [];
@@ -297,9 +319,17 @@ class Service extends Component
                 }
             }
 
+            // Fire a 'beforeCreateInvoice' event
+            $event = new InvoiceEvent([
+                'organisation' => $organisation,
+                'order' => $order,
+                'invoice' => $invoice,
+            ]);
+            $this->trigger(self::EVENT_BEFORE_CREATE_INVOICE, $event);
+
             $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Invoices', [
                 'json' => [
-                    'Invoices' => [$invoice],
+                    'Invoices' => [$event->invoice],
                 ],
             ]);
 
@@ -322,9 +352,17 @@ class Service extends Component
                 'Date' => $order->datePaid->format('Y-m-d'),
             ];
 
+            // Fire a 'beforeCreatePayment' event
+            $event = new PaymentEvent([
+                'organisation' => $organisation,
+                'order' => $order,
+                'payment' => $payment,
+            ]);
+            $this->trigger(self::EVENT_BEFORE_CREATE_PAYMENT, $event);
+
             $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Payments', [
                 'json' => [
-                    'Payments' => [$payment],
+                    'Payments' => [$event->payment],
                 ],
             ]);
 
@@ -537,6 +575,49 @@ class Service extends Component
         }
 
         return $shares;
+    }
+
+    private function _getContactAddresses(Order $order): array
+    {
+        $addresses = [];
+
+        // Xero shows its postal address on invoices, and its street address as where goods are delivered.
+        foreach (['POBOX' => $order->getBillingAddress(), 'STREET' => $order->getShippingAddress()] as $addressType => $address) {
+            if ($address) {
+                $addresses[] = $this->_formatContactAddress($addressType, $address);
+            }
+        }
+
+        return $addresses;
+    }
+
+    private function _formatContactAddress(string $addressType, Address $address): array
+    {
+        $contactAddress = [
+            'AddressType' => $addressType,
+            'City' => $address->getLocality(),
+            'Region' => $address->getAdministrativeArea(),
+            'PostalCode' => $address->getPostalCode(),
+            'AttentionTo' => $address->fullName,
+        ];
+
+        if ($countryCode = $address->getCountryCode()) {
+            $contactAddress['Country'] = Craft::$app->getAddresses()->getCountryRepository()->get($countryCode)->getName();
+        }
+
+        // Xero has four address lines, so a company name goes first when there is one.
+        $lines = array_values(array_filter([
+            $address->getOrganization(),
+            $address->getAddressLine1(),
+            $address->getAddressLine2(),
+            $address->getAddressLine3(),
+        ]));
+
+        foreach (array_slice($lines, 0, 4) as $index => $line) {
+            $contactAddress['AddressLine' . ($index + 1)] = $line;
+        }
+
+        return array_filter($contactAddress, fn($value) => $value !== null && $value !== '');
     }
 
     private function _getShippingDescription(Order $order): string
