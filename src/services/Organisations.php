@@ -11,6 +11,7 @@ use craft\base\MemoizableArray;
 use craft\db\Query;
 use craft\helpers\App;
 use craft\helpers\ArrayHelper;
+use craft\helpers\Db;
 use craft\helpers\Json;
 use craft\helpers\Sequence;
 
@@ -149,6 +150,14 @@ class Organisations extends Component
         }
 
         $organisationRecord = $this->_getOrganisationRecordById($organisation->id);
+
+        // Subscription payments are only sent from the time sending is turned on, so turning it on doesn't send history.
+        if (!$organisation->sendSubscriptionPayments) {
+            $organisation->subscriptionsEnabledDate = null;
+        } elseif (!$organisationRecord->sendSubscriptionPayments || !$organisation->subscriptionsEnabledDate) {
+            $organisation->subscriptionsEnabledDate = new DateTime();
+        }
+
         $organisationRecord->enabled = $organisation->enabled;
         $organisationRecord->createPayments = $organisation->createPayments;
         $organisationRecord->updateInventory = $organisation->updateInventory;
@@ -162,6 +171,12 @@ class Organisations extends Component
         $organisationRecord->accountInvoiceStatus = $organisation->accountInvoiceStatus;
         $organisationRecord->taxTypeMapping = Json::encode($organisation->taxTypeMapping);
         $organisationRecord->untaxedTaxType = $organisation->untaxedTaxType;
+        $organisationRecord->sendSubscriptionPayments = (bool)$organisation->sendSubscriptionPayments;
+        $organisationRecord->subscriptionsEnabledDate = Db::prepareDateForDb($organisation->subscriptionsEnabledDate);
+        $organisationRecord->accountSubscriptions = $organisation->accountSubscriptions;
+        $organisationRecord->subscriptionLineItemTax = $organisation->subscriptionLineItemTax;
+        $organisationRecord->subscriptionTaxType = $organisation->subscriptionTaxType;
+        $organisationRecord->subscriptionPlanAccounts = Json::encode($organisation->subscriptionPlanAccounts);
 
         if ($isNewOrganisation) {
             $maxSortOrder = (new Query())
@@ -355,6 +370,12 @@ class Organisations extends Component
                 'accountInvoiceStatus',
                 'taxTypeMapping',
                 'untaxedTaxType',
+                'sendSubscriptionPayments',
+                'subscriptionsEnabledDate',
+                'accountSubscriptions',
+                'subscriptionLineItemTax',
+                'subscriptionTaxType',
+                'subscriptionPlanAccounts',
                 'sortOrder',
                 'dateCreated',
                 'dateUpdated',

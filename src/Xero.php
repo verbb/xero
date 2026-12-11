@@ -17,7 +17,11 @@ use craft\web\View;
 
 use yii\base\Event;
 
+use Throwable;
+
 use craft\commerce\elements\Order;
+use craft\commerce\elements\Subscription;
+use craft\commerce\services\Subscriptions;
 
 class Xero extends Plugin
 {
@@ -26,7 +30,7 @@ class Xero extends Plugin
 
     public bool $hasCpSection = true;
     public bool $hasCpSettings = true;
-    public string $schemaVersion = '1.3.3';
+    public string $schemaVersion = '1.4.0';
 
 
     // Traits
@@ -49,6 +53,7 @@ class Xero extends Plugin
 
         if (Craft::$app->getRequest()->getIsCpRequest()) {
             $this->_registerCpRoutes();
+            $this->_registerTemplateHooks();
         }
 
         if (Craft::$app->getRequest()->getIsSiteRequest()) {
@@ -132,6 +137,36 @@ class Xero extends Plugin
         });
     }
 
+    private function _registerTemplateHooks(): void
+    {
+        // Show each payment's Xero status on the subscription's page
+        Craft::$app->getView()->hook('cp.commerce.subscriptions.edit.content', function(array &$context) {
+            $subscription = $context['subscription'] ?? null;
+            $user = Craft::$app->getUser();
+
+            if (!$subscription instanceof Subscription || !$user->checkPermission('accessPlugin-commerce-xero') || !$user->checkPermission('commerce-manageSubscriptions')) {
+                return '';
+            }
+
+            // A problem with this pane shouldn't stop Commerce's subscription page from loading.
+            try {
+                return Craft::$app->getView()->renderTemplate('commerce-xero/subscriptions/_pane', [
+                    'subscription' => $subscription,
+                    'payments' => $this->getSubscriptionPayments()->getPaymentsBySubscriptionId($subscription->id),
+                    'organisations' => $this->getSubscriptionPayments()->getSendingOrganisations(),
+                ]);
+            } catch (Throwable $e) {
+                self::error('Unable to show Xero subscription payments: “{message}” {file}:{line}', [
+                    'message' => $e->getMessage(),
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                ]);
+
+                return '';
+            }
+        });
+    }
+
     private function _registerCraftEventListeners(): void
     {
         // Send completed and paid orders off to Xero (30 second delay)
@@ -147,6 +182,14 @@ class Xero extends Plugin
                 'orderId' => $order->id,
             ]));
         });
+
+        // Send paid subscription charges to Xero, and check new subscriptions for any payment the gateway missed
+        Event::on(Subscriptions::class, Subscriptions::EVENT_RECEIVE_SUBSCRIPTION_PAYMENT, [$this->getSubscriptionPayments(), 'handleReceivePayment']);
+        Event::on(Subscriptions::class, Subscriptions::EVENT_AFTER_CREATE_SUBSCRIPTION, [$this->getSubscriptionPayments(), 'handleCreateSubscription']);
+
+        // Commerce never reports subscription refunds, so listen for them on the Stripe gateway's webhooks. The class
+        // is named as a string, as the Stripe gateway is optional, and the handler never runs without it.
+        Event::on('craft\\commerce\\stripe\\base\\Gateway', 'receiveWebhook', [$this->getSubscriptionPayments(), 'handleStripeWebhook']);
 
         Event::on(View::class, View::EVENT_END_BODY, function($event) {
             $request = Craft::$app->getRequest();

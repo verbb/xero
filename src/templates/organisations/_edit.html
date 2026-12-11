@@ -216,6 +216,89 @@
         errors: organisation.getErrors('accountInvoiceStatus'),
     }) }}
 
+    <hr>
+
+    <h2>{{ 'Subscriptions' | t('commerce-xero') }}</h2>
+
+    {{ forms.lightswitchField({
+        label: 'Send Subscription Payments' | t('commerce-xero'),
+        instructions: 'Whether each paid Commerce subscription charge is sent to Xero as an invoice and payment, from the time this is turned on. Leave this off if subscription payments already reach Xero another way, such as a Stripe bank feed or app, or they’ll be counted twice.' | t('commerce-xero'),
+        id: 'sendSubscriptionPayments',
+        name: 'sendSubscriptionPayments',
+        on: organisation.sendSubscriptionPayments,
+        toggle: 'subscription-settings',
+        errors: organisation.getErrors('sendSubscriptionPayments'),
+    }) }}
+
+    <div id="subscription-settings" class="{{ not organisation.sendSubscriptionPayments ? 'hidden' }}">
+        {% if organisation.sendSubscriptionPayments and organisation.subscriptionsEnabledDate %}
+            <p class="light">{{ 'Payments made since {date} are sent to Xero. Use the `commerce-xero/subscriptions/reconcile` command with `--since` to send earlier payments.' | t('commerce-xero', { date: organisation.subscriptionsEnabledDate | datetime('short') }) | md(inlineOnly=true) }}</p>
+        {% endif %}
+
+        {{ forms.selectField({
+            label: 'Subscription Sales' | t('commerce-xero'),
+            instructions: 'Subscription revenue maps to this account.' | t('commerce-xero'),
+            id: 'accountSubscriptions',
+            name: 'accountSubscriptions',
+            required: true,
+            options: organisation.getAccountOptions(),
+            value: organisation.accountSubscriptions,
+            errors: organisation.getErrors('accountSubscriptions'),
+        }) }}
+
+        {{ forms.selectField({
+            label: 'Subscription Line Item Tax' | t('commerce-xero'),
+            instructions: 'Whether subscription invoice lines include tax. Use Inclusive when subscription prices include tax, or when your gateway doesn’t report tax, so the invoice total matches the amount charged.' | t('commerce-xero'),
+            id: 'subscriptionLineItemTax',
+            name: 'subscriptionLineItemTax',
+            options: [
+                { label: 'Inclusive' | t('commerce-xero'), value: 'Inclusive' },
+                { label: 'Exclusive' | t('commerce-xero'), value: 'Exclusive' },
+                { label: 'No tax' | t('commerce-xero'), value: 'NoTax' },
+            ],
+            value: organisation.subscriptionLineItemTax,
+            errors: organisation.getErrors('subscriptionLineItemTax'),
+        }) }}
+
+        {{ forms.selectField({
+            label: 'Subscription Tax Rate' | t('commerce-xero'),
+            instructions: 'The Xero tax rate for subscription invoice lines. When Stripe charged tax, its amount is sent as well, so Xero matches Stripe to the cent. Leave blank to use the account’s default tax rate.' | t('commerce-xero'),
+            id: 'subscriptionTaxType',
+            name: 'subscriptionTaxType',
+            options: organisation.getTaxTypeOptions(),
+            value: organisation.subscriptionTaxType,
+            errors: organisation.getErrors('subscriptionTaxType'),
+        }) }}
+
+        {% set subscriptionPlanAccountRows = organisation.getSubscriptionPlanAccountRows() %}
+
+        {% if subscriptionPlanAccountRows %}
+            {{ forms.editableTableField({
+                label: 'Plan Accounts' | t('commerce-xero'),
+                instructions: 'Choose a different sales account for a subscription plan. Plans without one use **Subscription Sales**.' | t('commerce-xero'),
+                id: 'subscriptionPlanAccounts',
+                name: 'subscriptionPlanAccounts',
+                cols: {
+                    plan: {
+                        heading: 'Plan' | t('commerce-xero'),
+                        type: 'heading',
+                    },
+                    account: {
+                        heading: 'Sales Account' | t('commerce-xero'),
+                        type: 'select',
+                        options: organisation.getAccountOptions(),
+                    },
+                },
+                rows: subscriptionPlanAccountRows,
+                staticRows: true,
+                allowAdd: false,
+                allowDelete: false,
+                allowReorder: false,
+                errors: organisation.getErrors('subscriptionPlanAccounts'),
+            }) }}
+        {% endif %}
+    </div>
+
 {% endif %}
 
 {% endblock %}

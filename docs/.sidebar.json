@@ -12,7 +12,8 @@
         "title": "Feature Tour",
         "collapsable": false,
         "children": [
-            "feature-tour/usage"
+            "feature-tour/usage",
+            "feature-tour/subscriptions"
         ]
     },
     {

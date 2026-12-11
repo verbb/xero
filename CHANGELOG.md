@@ -3,6 +3,10 @@
 ## Unreleased
 
 ### Added
+- Added support for sending Commerce subscription payments to Xero. Each paid charge is sent as an invoice and payment, using the Stripe invoice’s number, lines and tax for subscriptions billed through Stripe. Turn on **Send Subscription Payments** in an organisation’s settings to start. ([#2](https://github.com/verbb/xero/issues/2))
+- Added a Xero panel to Commerce’s subscription page, showing whether each payment was sent to Xero, with buttons to send or retry it.
+- Added the `commerce-xero/subscriptions/send` and `commerce-xero/subscriptions/reconcile` console commands.
+- Added the `beforeSendSubscriptionPayment`, `afterSendSubscriptionPayment`, `beforeCreateSubscriptionContact`, `beforeCreateSubscriptionInvoice` and `beforeCreateSubscriptionPayment` events.
 - Added **Tax Rates** and **Untaxed Items** organisation settings, to map Commerce tax rates to Xero tax rates so each invoice line is sent with the tax Commerce charged on it. ([#8](https://github.com/verbb/xero/issues/8))
 - Added the order’s billing and shipping addresses to new Xero contacts. ([#7](https://github.com/verbb/xero/issues/7))
 - Added the `beforeCreateContact`, `beforeCreateInvoice` and `beforeCreatePayment` events, to change the data sent to Xero.

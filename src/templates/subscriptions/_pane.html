@@ -1,0 +1,104 @@
+{# Rendered on Commerce's subscription page through the `cp.commerce.subscriptions.edit.content` hook #}
+<div class="pane xero-subscription-payments">
+    <h2>{{ 'Xero' | t('commerce-xero') }}</h2>
+
+    {% if not organisations %}
+        <p class="light">{{ 'No organisations are sending subscription payments to Xero. Turn on **Send Subscription Payments** for an organisation to start.' | t('commerce-xero') | md(inlineOnly=true) }}</p>
+    {% endif %}
+
+    {% if payments %}
+        <table class="data fullwidth collapsible">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Payment Date' | t('commerce-xero') }}</th>
+                    <th scope="col">{{ 'Amount' | t('commerce-xero') }}</th>
+                    <th scope="col">{{ 'Organisation' | t('commerce-xero') }}</th>
+                    <th scope="col">{{ 'Status' | t('commerce-xero') }}</th>
+                    <th scope="col">{{ 'Xero Invoice' | t('commerce-xero') }}</th>
+                    <td class="thin"></td>
+                </tr>
+            </thead>
+            <tbody>
+                {% for payment in payments %}
+                    {% set rows = payment.getOrganisationRows() %}
+                    {% set unsent = rows | filter(row => not row.isSent) %}
+                    {% set failed = rows | filter(row => row.status == 'failed') %}
+                    {% set rowOrganisationIds = rows | map(row => row.organisationId) %}
+                    {% set missing = organisations | filter(organisation => organisation.id not in rowOrganisationIds) %}
+
+                    {% for row in rows ?: [null] %}
+                        <tr>
+                            {% if loop.first %}
+                                <td rowspan="{{ loop.length }}">
+                                    {{ payment.paymentDate | datetime('short') }}
+                                    <div class="smalltext light">{{ payment.invoiceNumber }} · {{ 'ID {id}' | t('commerce-xero', { id: payment.id }) }}</div>
+                                </td>
+                                <td rowspan="{{ loop.length }}">
+                                    {{ payment.amount | currency(payment.currency) }}
+
+                                    {% if payment.isPartlyPaid %}
+                                        <div class="smalltext light">{{ 'Paid {amount}' | t('commerce-xero', { amount: payment.amountPaid | currency(payment.currency) }) }}</div>
+                                    {% endif %}
+
+                                    {% if payment.isRefunded %}
+                                        <div class="smalltext warning">{{ 'Refunded {amount} in Stripe, not sent to Xero' | t('commerce-xero', { amount: payment.refundedAmount | currency(payment.currency) }) }}</div>
+                                    {% endif %}
+                                </td>
+                            {% endif %}
+
+                            {% if row %}
+                                {% set organisation = row.getOrganisation() %}
+
+                                <td>{{ organisation ? organisation.getName() : ('Deleted organisation' | t('commerce-xero')) }}</td>
+                                <td>
+                                    <span class="status {{ row.statusColor }}"></span>{{ row.statusLabel }}
+
+                                    {% if row.error %}
+                                        <div class="smalltext error">{{ row.error }}</div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    {% if row.xeroInvoiceUrl %}
+                                        <a href="{{ row.xeroInvoiceUrl }}" target="_blank" rel="noopener">{{ row.xeroInvoiceNumber ?: payment.invoiceNumber }}</a>
+                                    {% endif %}
+                                </td>
+                            {% else %}
+                                <td colspan="3" class="light">{{ 'Not sent to any organisation' | t('commerce-xero') }}</td>
+                            {% endif %}
+
+                            {% if loop.first %}
+                                <td rowspan="{{ loop.length }}" class="thin">
+                                    {% if unsent or missing %}
+                                        <form method="post" accept-charset="UTF-8">
+                                            {{ csrfInput() }}
+                                            {{ actionInput('commerce-xero/subscriptions/send') }}
+                                            {{ redirectInput(subscription.cpEditUrl) }}
+                                            {{ hiddenInput('paymentId', payment.id) }}
+
+                                            <button type="submit" class="btn small">{{ failed ? 'Retry' | t('commerce-xero') : 'Send to Xero' | t('commerce-xero') }}</button>
+                                        </form>
+                                    {% endif %}
+                                </td>
+                            {% endif %}
+                        </tr>
+                    {% endfor %}
+                {% endfor %}
+            </tbody>
+        </table>
+    {% elseif organisations %}
+        <p class="light">{{ 'No payments for this subscription have been sent to Xero yet.' | t('commerce-xero') }}</p>
+    {% endif %}
+
+    {% if organisations %}
+        <form method="post" accept-charset="UTF-8">
+            {{ csrfInput() }}
+            {{ actionInput('commerce-xero/subscriptions/reconcile') }}
+            {{ redirectInput(subscription.cpEditUrl) }}
+            {{ hiddenInput('subscriptionId', subscription.id) }}
+
+            <div class="field">
+                <button type="submit" class="btn">{{ 'Check for missing payments' | t('commerce-xero') }}</button>
+            </div>
+        </form>
+    {% endif %}
+</div>

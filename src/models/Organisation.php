@@ -10,6 +10,7 @@ use craft\helpers\App;
 use craft\helpers\Json;
 use craft\helpers\UrlHelper;
 
+use DateTime;
 use RuntimeException;
 use Throwable;
 
@@ -57,12 +58,18 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
     public ?string $accountLineItemTax = 'Inclusive';
     public ?string $accountInvoiceStatus = 'AUTHORISED';
     public ?string $untaxedTaxType = null;
+    public ?bool $sendSubscriptionPayments = null;
+    public ?DateTime $subscriptionsEnabledDate = null;
+    public ?string $accountSubscriptions = null;
+    public ?string $subscriptionLineItemTax = 'Inclusive';
+    public ?string $subscriptionTaxType = null;
     public ?int $sortOrder = null;
     public ?string $uid = null;
 
     private array $_accounts = [];
     private ?array $_taxRates = null;
     private array $_taxTypeMapping = [];
+    private array $_subscriptionPlanAccounts = [];
     private ?Tenant $_tenant = null;
     private ?Profile $_profile = null;
 
@@ -75,6 +82,8 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
         $rules = parent::defineRules();
 
         $rules[] = [['accountSales', 'accountReceivable', 'accountShipping', 'accountRounding'], 'required', 'when' => fn() => $this->enabled && $this->isConnected()];
+        $rules[] = [['accountSubscriptions'], 'required', 'when' => fn() => $this->enabled && $this->sendSubscriptionPayments && $this->isConnected()];
+        $rules[] = [['subscriptionLineItemTax'], 'in', 'range' => ['Inclusive', 'Exclusive', 'NoTax']];
         $rules[] = [['id'], 'number', 'integerOnly' => true];
 
         return $rules;
@@ -329,6 +338,62 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
         }
 
         return $this->_taxTypeMapping[(string)$taxRateId] ?? null;
+    }
+
+    public function isSendingSubscriptionPayments(): bool
+    {
+        return $this->enabled && $this->sendSubscriptionPayments;
+    }
+
+    public function getSubscriptionPlanAccounts(): array
+    {
+        return $this->_subscriptionPlanAccounts;
+    }
+
+    public function setSubscriptionPlanAccounts(array|string|null $value): void
+    {
+        if (is_string($value)) {
+            $value = Json::decodeIfJson($value);
+        }
+
+        $this->_subscriptionPlanAccounts = [];
+
+        foreach ((array)$value as $planId => $account) {
+            // Editable table rows post each account code inside its own column.
+            if (is_array($account)) {
+                $account = $account['account'] ?? null;
+            }
+
+            if (is_string($account) && $account !== '') {
+                $this->_subscriptionPlanAccounts[(string)$planId] = $account;
+            }
+        }
+    }
+
+    /**
+     * The sales account for a subscription plan's invoice lines, which is the plan's override or the organisation's account.
+     */
+    public function getSubscriptionAccount(?int $planId): ?string
+    {
+        if ($planId !== null && isset($this->_subscriptionPlanAccounts[(string)$planId])) {
+            return $this->_subscriptionPlanAccounts[(string)$planId];
+        }
+
+        return $this->accountSubscriptions;
+    }
+
+    public function getSubscriptionPlanAccountRows(): array
+    {
+        $rows = [];
+
+        foreach (Commerce::getInstance()->getPlans()->getAllPlans() as $plan) {
+            $rows[(string)$plan->id] = [
+                'plan' => $plan->name,
+                'account' => $this->_subscriptionPlanAccounts[(string)$plan->id] ?? '',
+            ];
+        }
+
+        return $rows;
     }
 
     public function getTaxRates(): array

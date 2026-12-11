@@ -181,14 +181,7 @@ class Service extends Component
             $contactFirstName = $user->firstName ?? null;
             $contactLastName = $user->lastName ?? null;
 
-            // Search by email so the address never becomes part of a Xero `where` expression, then keep only an exact match.
-            $response = $organisation->tenantRequest('GET', 'api.xro/2.0/Contacts', [
-                'query' => [
-                    'searchTerm' => $contactEmail,
-                ],
-            ]);
-
-            $contact = $this->_findContactByEmail($response['Contacts'] ?? [], (string)$contactEmail);
+            $contact = $this->getContactByEmail($organisation, $contactEmail);
 
             // Addresses are only set on new contacts, so changes made to a contact in Xero are kept.
             if (!$contact) {
@@ -211,11 +204,7 @@ class Service extends Component
                 ]);
                 $this->trigger(self::EVENT_BEFORE_CREATE_CONTACT, $event);
 
-                $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Contacts', [
-                    'json' => $event->contact,
-                ]);
-
-                $contact = $response['Contacts'][0] ?? [];
+                $contact = $this->postContact($organisation, $event->contact);
             }
 
             return $contact;
@@ -263,17 +252,17 @@ class Service extends Component
                 }
 
                 if ($orderItem->salePrice > 0) {
-                    $lineItem['UnitAmount'] = $this->_format($orderItem->salePrice);
+                    $lineItem['UnitAmount'] = $this->formatAmount($orderItem->salePrice);
                 } else {
-                    $lineItem['UnitAmount'] = $this->_format($orderItem->price);
+                    $lineItem['UnitAmount'] = $this->formatAmount($orderItem->price);
                 }
 
                 if ($lineTax['amount'] !== null) {
-                    $lineItem['TaxAmount'] = $this->_format($lineTax['amount']);
+                    $lineItem['TaxAmount'] = $this->formatAmount($lineTax['amount']);
                 }
 
                 if ($discount = $orderItem->getDiscount()) {
-                    $lineItem['DiscountAmount'] = $this->_format($discount * -1);
+                    $lineItem['DiscountAmount'] = $this->formatAmount($discount * -1);
                 }
 
                 if ($organisation->updateInventory) {
@@ -289,12 +278,12 @@ class Service extends Component
                     'AccountCode' => $organisation->accountShipping,
                     'Description' => $this->_getShippingDescription($order),
                     'Quantity' => 1,
-                    'UnitAmount' => $this->_format($shippingCost),
+                    'UnitAmount' => $this->formatAmount($shippingCost),
                     'TaxType' => $taxes['shipping']['type'] ?? 'NONE',
                 ];
 
                 if ($taxes['shipping']['amount'] !== null) {
-                    $shippingLine['TaxAmount'] = $this->_format($taxes['shipping']['amount']);
+                    $shippingLine['TaxAmount'] = $this->formatAmount($taxes['shipping']['amount']);
                 }
 
                 $invoice['LineItems'][] = $shippingLine;
@@ -306,7 +295,7 @@ class Service extends Component
                         'AccountCode' => $organisation->accountDiscounts,
                         'Description' => $adjustment->name,
                         'Quantity' => 1,
-                        'UnitAmount' => $this->_format($adjustment->amount),
+                        'UnitAmount' => $this->formatAmount($adjustment->amount),
                         'TaxType' => 'NONE',
                     ];
                 } elseif ($adjustment->type == 'tax' && !$adjustment->included && !isset($taxes['absorbed'][spl_object_id($adjustment)])) {
@@ -314,7 +303,7 @@ class Service extends Component
                         'AccountCode' => $organisation->accountAdditionalFees,
                         'Description' => $adjustment->name,
                         'Quantity' => 1,
-                        'UnitAmount' => $this->_format($adjustment->amount),
+                        'UnitAmount' => $this->formatAmount($adjustment->amount),
                         'TaxType' => 'NONE',
                     ];
                 }
@@ -328,13 +317,7 @@ class Service extends Component
             ]);
             $this->trigger(self::EVENT_BEFORE_CREATE_INVOICE, $event);
 
-            $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Invoices', [
-                'json' => [
-                    'Invoices' => [$event->invoice],
-                ],
-            ]);
-
-            return $response['Invoices'][0] ?? [];
+            return $this->postInvoice($organisation, $event->invoice);
         } catch (Throwable $e) {
             $this->_handleException($e);
         }
@@ -349,7 +332,7 @@ class Service extends Component
                 'Invoice' => $invoice,
                 'Account' => $account,
                 'Reference' => $order->getLastTransaction()->reference,
-                'Amount' => $this->_format($order->getTotalPaid()),
+                'Amount' => $this->formatAmount($order->getTotalPaid()),
                 'Date' => $order->datePaid->format('Y-m-d'),
             ];
 
@@ -361,13 +344,7 @@ class Service extends Component
             ]);
             $this->trigger(self::EVENT_BEFORE_CREATE_PAYMENT, $event);
 
-            $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Payments', [
-                'json' => [
-                    'Payments' => [$event->payment],
-                ],
-            ]);
-
-            return $response['Payments'][0] ?? [];
+            return $this->postPayment($organisation, $event->payment);
         } catch (Throwable $e) {
             $this->_handleException($e);
         }
@@ -375,13 +352,129 @@ class Service extends Component
         return [];
     }
 
+    /**
+     * Finds a Xero contact by email address.
+     *
+     * These request methods are shared by orders and subscription payments. They throw on API errors, so each caller
+     * decides whether to log the error, record it or retry.
+     */
+    public function getContactByEmail(Organisation $organisation, ?string $email): array
+    {
+        // Search by email so the address never becomes part of a Xero `where` expression, then keep only an exact match.
+        $response = $organisation->tenantRequest('GET', 'api.xro/2.0/Contacts', [
+            'query' => [
+                'searchTerm' => $email,
+            ],
+        ]);
+
+        return $this->_findContactByEmail($response['Contacts'] ?? [], (string)$email);
+    }
+
+    public function postContact(Organisation $organisation, array $contact, ?string $idempotencyKey = null): array
+    {
+        $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Contacts', $this->_getRequestOptions($contact, $idempotencyKey));
+
+        return $response['Contacts'][0] ?? [];
+    }
+
+    public function postInvoice(Organisation $organisation, array $invoice, ?string $idempotencyKey = null): array
+    {
+        $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Invoices', $this->_getRequestOptions([
+            'Invoices' => [$invoice],
+        ], $idempotencyKey));
+
+        return $response['Invoices'][0] ?? [];
+    }
+
+    public function postPayment(Organisation $organisation, array $payment, ?string $idempotencyKey = null): array
+    {
+        $response = $organisation->tenantRequest('POST', 'api.xro/2.0/Payments', $this->_getRequestOptions([
+            'Payments' => [$payment],
+        ], $idempotencyKey));
+
+        return $response['Payments'][0] ?? [];
+    }
+
+    public function getSalesInvoiceByNumber(Organisation $organisation, string $invoiceNumber): array
+    {
+        $response = $organisation->tenantRequest('GET', 'api.xro/2.0/Invoices', [
+            'query' => [
+                'InvoiceNumbers' => $invoiceNumber,
+                'Statuses' => 'DRAFT,SUBMITTED,AUTHORISED,PAID',
+            ],
+        ]);
+
+        // Xero matches invoice numbers loosely, so keep only an exact sales invoice match.
+        foreach ($response['Invoices'] ?? [] as $invoice) {
+            if (($invoice['Type'] ?? 'ACCREC') === 'ACCREC' && ($invoice['InvoiceNumber'] ?? null) === $invoiceNumber) {
+                return $invoice;
+            }
+        }
+
+        return [];
+    }
+
+    public function formatAmount(float $number, int $precision = 2): string
+    {
+        return number_format($number, $precision, '.', '');
+    }
+
+    public function formatContactAddress(string $addressType, Address $address): array
+    {
+        $contactAddress = [
+            'AddressType' => $addressType,
+            'City' => $address->getLocality(),
+            'Region' => $address->getAdministrativeArea(),
+            'PostalCode' => $address->getPostalCode(),
+            'AttentionTo' => $address->fullName,
+        ];
+
+        if ($countryCode = $address->getCountryCode()) {
+            $contactAddress['Country'] = Craft::$app->getAddresses()->getCountryRepository()->get($countryCode)->getName();
+        }
+
+        // Xero has four address lines, so a company name goes first when there is one.
+        $lines = array_values(array_filter([
+            $address->getOrganization(),
+            $address->getAddressLine1(),
+            $address->getAddressLine2(),
+            $address->getAddressLine3(),
+        ]));
+
+        foreach (array_slice($lines, 0, 4) as $index => $line) {
+            $contactAddress['AddressLine' . ($index + 1)] = $line;
+        }
+
+        return array_filter($contactAddress, fn($value) => $value !== null && $value !== '');
+    }
+
+    /**
+     * Returns the most useful text for a failed Xero request, which for Guzzle errors is Xero's response body.
+     */
+    public function getApiErrorMessage(Throwable $e): string
+    {
+        // Check for Guzzle errors, which are truncated in the exception `getMessage()`.
+        if ($e instanceof RequestException && $e->getResponse()) {
+            return (string)$e->getResponse()->getBody();
+        }
+
+        return $e->getMessage();
+    }
+
 
     // Private Methods
     // =========================================================================
 
-    private function _format(float $number, int $precision = 2)
+    private function _getRequestOptions(array $json, ?string $idempotencyKey): array
     {
-        return number_format($number, $precision, '.', '');
+        $options = ['json' => $json];
+
+        // Xero replays the first response for a repeated key, so a retry after a lost response doesn't create a duplicate.
+        if ($idempotencyKey) {
+            $options['headers']['Idempotency-Key'] = substr($idempotencyKey, 0, 128);
+        }
+
+        return $options;
     }
 
     private function _getInvoiceTaxes(Organisation $organisation, Order $order): array
@@ -601,40 +694,11 @@ class Service extends Component
         // Xero shows its postal address on invoices, and its street address as where goods are delivered.
         foreach (['POBOX' => $order->getBillingAddress(), 'STREET' => $order->getShippingAddress()] as $addressType => $address) {
             if ($address) {
-                $addresses[] = $this->_formatContactAddress($addressType, $address);
+                $addresses[] = $this->formatContactAddress($addressType, $address);
             }
         }
 
         return $addresses;
-    }
-
-    private function _formatContactAddress(string $addressType, Address $address): array
-    {
-        $contactAddress = [
-            'AddressType' => $addressType,
-            'City' => $address->getLocality(),
-            'Region' => $address->getAdministrativeArea(),
-            'PostalCode' => $address->getPostalCode(),
-            'AttentionTo' => $address->fullName,
-        ];
-
-        if ($countryCode = $address->getCountryCode()) {
-            $contactAddress['Country'] = Craft::$app->getAddresses()->getCountryRepository()->get($countryCode)->getName();
-        }
-
-        // Xero has four address lines, so a company name goes first when there is one.
-        $lines = array_values(array_filter([
-            $address->getOrganization(),
-            $address->getAddressLine1(),
-            $address->getAddressLine2(),
-            $address->getAddressLine3(),
-        ]));
-
-        foreach (array_slice($lines, 0, 4) as $index => $line) {
-            $contactAddress['AddressLine' . ($index + 1)] = $line;
-        }
-
-        return array_filter($contactAddress, fn($value) => $value !== null && $value !== '');
     }
 
     private function _getShippingDescription(Order $order): string
@@ -652,15 +716,8 @@ class Service extends Component
 
     private function _handleException(Throwable $e): void
     {
-        $messageText = $e->getMessage();
-
-        // Check for Guzzle errors, which are truncated in the exception `getMessage()`.
-        if ($e instanceof RequestException && $e->getResponse()) {
-            $messageText = (string)$e->getResponse()->getBody()->getContents();
-        }
-
         Xero::error(Craft::t('commerce-xero', 'API error: “{message}” {file}:{line}', [
-            'message' => $messageText,
+            'message' => $this->getApiErrorMessage($e),
             'file' => $e->getFile(),
             'line' => $e->getLine(),
         ]));

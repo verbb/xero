@@ -4,6 +4,7 @@ namespace verbb\xero\base;
 use verbb\xero\Xero;
 use verbb\xero\services\Organisations;
 use verbb\xero\services\Service;
+use verbb\xero\services\SubscriptionPayments;
 
 use Craft;
 
@@ -35,6 +36,7 @@ trait PluginTrait
             'components' => [
                 'organisations' => Organisations::class,
                 'service' => Service::class,
+                'subscriptionPayments' => SubscriptionPayments::class,
             ],
         ];
     }
@@ -51,6 +53,11 @@ trait PluginTrait
     public function getService(): Service
     {
         return $this->get('service');
+    }
+
+    public function getSubscriptionPayments(): SubscriptionPayments
+    {
+        return $this->get('subscriptionPayments');
     }
 
 }

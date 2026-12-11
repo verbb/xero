@@ -43,6 +43,9 @@ You can exclude orders paid with specific payment gateways via **Settings → Ex
 
 You can also send existing orders to Xero when editing an order, and clicking the **Send to Xero** button.
 
+## Subscription Payments
+Commerce subscription payments can be sent to Xero too, as an invoice and payment for each paid charge. They're turned on separately for each organisation. See [Subscriptions](subscriptions.md) for how to set them up and what's sent.
+
 ## Check an Invoice
 
 Connect the intended organisation and finish the account-code mappings before sending an order. Use a test order whose totals you can recognise, then send it from the order screen or let a fully paid order trigger the queued job. Allow for the delay and ensure Craft's queue is running.

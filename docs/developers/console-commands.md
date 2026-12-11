@@ -17,3 +17,37 @@ Sends a Commerce order to every enabled Xero organisation straight away, the sam
 php craft commerce-xero/orders/send --order-id=123
 ```
 :::
+
+## Subscriptions
+
+::: reference
+### `commerce-xero/subscriptions/send`
+
+Sends a Commerce subscription payment straight away to every organisation sending [subscription payments](../feature-tour/subscriptions.md), the same as clicking **Send to Xero** or **Retry** in the subscription’s Xero panel. Sending resumes where any earlier attempt stopped, and organisations that have already received the payment are skipped. If Xero’s rate limit is reached, the rest is queued to send once Xero allows it. The command reports each organisation that failed and exits with an error.
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--payment-id` | The ID of the payment to send, as shown in the subscription’s Xero panel. Required. | |
+
+```shell
+php craft commerce-xero/subscriptions/send --payment-id=42
+```
+:::
+
+::: reference
+### `commerce-xero/subscriptions/reconcile`
+
+Checks subscriptions for paid payments that haven’t been sent to Xero yet, and queues them to send. Run it after the queue has been stopped, or daily from cron to catch anything missed. Payments that were already sent are skipped, so it’s safe to run as often as you like. Free trials, failed charges and subscriptions billed through an excluded gateway are never sent.
+
+| Option | Description | Default |
+| --- | --- | --- |
+| `--subscription-id` | Check only the subscription with this ID. | |
+| `--since` | Check payments made on or after this date, such as `2026-07-01`, including payments from before an organisation turned on sending. Check those payments aren’t already in Xero first. | The date each organisation turned on sending |
+| `--refresh` | Ask the gateway for each subscription’s payment history first, to find payments Commerce never recorded. This makes a request to the gateway for every subscription, so it’s slower. | `false` |
+
+```shell
+php craft commerce-xero/subscriptions/reconcile
+php craft commerce-xero/subscriptions/reconcile --subscription-id=123 --refresh
+php craft commerce-xero/subscriptions/reconcile --since=2026-07-01
+```
+:::

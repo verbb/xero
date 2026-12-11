@@ -79,6 +79,7 @@ class OrganisationsController extends Controller
 
         $organisationsService = Xero::$plugin->getOrganisations();
         $organisationId = $this->request->getParam('organisationId') ?: null;
+        $oldOrganisation = null;
 
         if ($organisationId) {
             $oldOrganisation = $organisationsService->getOrganisationById($organisationId);
@@ -103,6 +104,12 @@ class OrganisationsController extends Controller
             'accountInvoiceStatus' => $this->request->getParam('accountInvoiceStatus'),
             'taxTypeMapping' => $this->request->getParam('taxTypeMapping') ?: [],
             'untaxedTaxType' => $this->request->getParam('untaxedTaxType') ?: null,
+            'sendSubscriptionPayments' => (bool)$this->request->getParam('sendSubscriptionPayments'),
+            'subscriptionsEnabledDate' => $oldOrganisation?->subscriptionsEnabledDate,
+            'accountSubscriptions' => $this->request->getParam('accountSubscriptions') ?: null,
+            'subscriptionLineItemTax' => $this->request->getParam('subscriptionLineItemTax') ?: 'Inclusive',
+            'subscriptionTaxType' => $this->request->getParam('subscriptionTaxType') ?: null,
+            'subscriptionPlanAccounts' => $this->request->getParam('subscriptionPlanAccounts') ?: [],
         ]);
 
         if (!$organisationsService->saveOrganisation($organisation)) {

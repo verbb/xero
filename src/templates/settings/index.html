@@ -41,7 +41,7 @@
 
 {{ forms.checkboxSelectField({
     label: 'Excluded Gateways' | t('commerce-xero'),
-    instructions: 'Orders paid with these gateways will not be synced to Xero.' | t('commerce-xero'),
+    instructions: 'Orders and subscription payments from these gateways aren’t sent to Xero.' | t('commerce-xero'),
     name: 'excludedGateways',
     options: settings.getExcludedGatewayOptions(),
     values: settings.excludedGateways,

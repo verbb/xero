@@ -29,5 +29,5 @@ The name displayed for the plugin in the control panel.
 
 **Type:** `array` · **Default:** `[]`
 
-An array of Commerce payment gateway handles. Orders paid with these gateways will not be synced to Xero.
+An array of Commerce payment gateway handles. Orders paid with these gateways, and [subscription payments](../feature-tour/subscriptions.md) from them, aren’t sent to Xero.
 :::

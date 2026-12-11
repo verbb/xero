@@ -8,6 +8,7 @@ Map an eligible Craft Commerce order to a Xero invoice with its customer, line i
 ## Features
 
 - Create Xero invoices from eligible Craft Commerce orders.
+- Send paid Craft Commerce subscription charges to Xero as invoices and payments.
 - Connect and select from more than one Xero organisation.
 - Prevent orders from nominated payment gateways being sent to Xero.
 - Send an order from its control-panel screen or through the command line.
