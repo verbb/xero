@@ -629,24 +629,27 @@ class SubscriptionPayments extends Component
             'subscriptionPayment' => $payment,
             'sendStatus' => $row,
         ]);
-        $this->trigger(self::EVENT_BEFORE_SEND_SUBSCRIPTION_PAYMENT, $event);
-
-        if (!$event->isValid) {
-            $row->status = SubscriptionPaymentOrganisation::STATUS_SKIPPED;
-            $row->error = null;
-            $this->saveOrganisationRow($row);
-
-            Xero::info('Skipping subscription payment #{id} for Xero organisation `{org}`, as a beforeSendSubscriptionPayment event cancelled it.', [
-                'id' => $payment->id,
-                'org' => $organisation->getName(),
-            ]);
-
-            return ['status' => SubscriptionPaymentOrganisation::STATUS_SKIPPED];
-        }
 
         $row->attempts++;
 
         try {
+            // An error from an event handler fails this organisation's send without stopping the others.
+            $this->trigger(self::EVENT_BEFORE_SEND_SUBSCRIPTION_PAYMENT, $event);
+
+            if (!$event->isValid) {
+                $row->attempts--;
+                $row->status = SubscriptionPaymentOrganisation::STATUS_SKIPPED;
+                $row->error = null;
+                $this->saveOrganisationRow($row);
+
+                Xero::info('Skipping subscription payment #{id} for Xero organisation `{org}`, as a beforeSendSubscriptionPayment event cancelled it.', [
+                    'id' => $payment->id,
+                    'org' => $organisation->getName(),
+                ]);
+
+                return ['status' => SubscriptionPaymentOrganisation::STATUS_SKIPPED];
+            }
+
             // Each Xero ID is saved as soon as Xero returns it, so a retry skips the steps that already worked.
             if (!$row->xeroContactId) {
                 $contact = $this->_findOrCreateContact($organisation, $subscription, $payment, $row);
@@ -690,18 +693,6 @@ class SubscriptionPayments extends Component
                 'id' => $payment->id,
                 'org' => $organisation->getName(),
             ]);
-
-            // Fire an 'afterSendSubscriptionPayment' event
-            if ($this->hasEventHandlers(self::EVENT_AFTER_SEND_SUBSCRIPTION_PAYMENT)) {
-                $this->trigger(self::EVENT_AFTER_SEND_SUBSCRIPTION_PAYMENT, new SendSubscriptionPaymentEvent([
-                    'organisation' => $organisation,
-                    'subscription' => $subscription,
-                    'subscriptionPayment' => $payment,
-                    'sendStatus' => $row,
-                ]));
-            }
-
-            return ['status' => SubscriptionPaymentOrganisation::STATUS_SENT];
         } catch (Throwable $e) {
             $error = $this->_getErrorDetails($e);
 
@@ -742,6 +733,28 @@ class SubscriptionPayments extends Component
 
             return ['status' => SubscriptionPaymentOrganisation::STATUS_FAILED, 'error' => $error['message']];
         }
+
+        // Fire an 'afterSendSubscriptionPayment' event
+        if ($this->hasEventHandlers(self::EVENT_AFTER_SEND_SUBSCRIPTION_PAYMENT)) {
+            // The payment is already in Xero, so an error from an event handler is logged without marking it failed.
+            try {
+                $this->trigger(self::EVENT_AFTER_SEND_SUBSCRIPTION_PAYMENT, new SendSubscriptionPaymentEvent([
+                    'organisation' => $organisation,
+                    'subscription' => $subscription,
+                    'subscriptionPayment' => $payment,
+                    'sendStatus' => $row,
+                ]));
+            } catch (Throwable $e) {
+                Xero::error('An afterSendSubscriptionPayment event handler failed for subscription payment #{id}: “{message}” {file}:{line}', [
+                    'id' => $payment->id,
+                    'message' => $e->getMessage(),
+                    'file' => $e->getFile(),
+                    'line' => $e->getLine(),
+                ]);
+            }
+        }
+
+        return ['status' => SubscriptionPaymentOrganisation::STATUS_SENT];
     }
 
     private function _findOrCreateContact(Organisation $organisation, Subscription $subscription, SubscriptionPayment $payment, SubscriptionPaymentOrganisation $row): array
@@ -921,13 +934,18 @@ class SubscriptionPayments extends Component
             if ($invoiceNumber && $this->_isDuplicateInvoiceNumberError($e)) {
                 $existing = $service->getSalesInvoiceByNumber($organisation, $invoiceNumber);
 
-                if ($existing) {
+                if ($existing && $this->_isSameInvoice($existing, $event->invoice)) {
                     Xero::info('Using the existing Xero invoice {number} for subscription payment #{id}.', [
                         'number' => $invoiceNumber,
                         'id' => $payment->id,
                     ]);
 
                     return $existing;
+                }
+
+                // Another charge has this number, such as from another site or an earlier install sending to this organisation.
+                if ($existing) {
+                    throw new Exception(Craft::t('commerce-xero', 'Xero already has invoice {number} for a different charge.', ['number' => $invoiceNumber]));
                 }
             }
 
@@ -1011,6 +1029,20 @@ class SubscriptionPayments extends Component
 
         // Xero takes dates without a time, so use the date where the site is.
         return $date->setTimezone(new DateTimeZone(Craft::$app->getTimeZone()))->format('Y-m-d');
+    }
+
+    /**
+     * Whether an invoice found in Xero by its number is the one this payment would create, so an earlier attempt
+     * whose response was lost can be picked up without taking over another charge's invoice.
+     */
+    private function _isSameInvoice(array $existing, array $invoice): bool
+    {
+        $existingDate = substr((string)($existing['DateString'] ?? ''), 0, 10);
+
+        return ($existing['Contact']['ContactID'] ?? null) === ($invoice['Contact']['ContactID'] ?? null) &&
+            (string)($existing['Reference'] ?? '') === (string)($invoice['Reference'] ?? '') &&
+            ($existing['CurrencyCode'] ?? null) === ($invoice['CurrencyCode'] ?? null) &&
+            $existingDate === substr((string)($invoice['Date'] ?? ''), 0, 10);
     }
 
     private function _isDuplicateInvoiceNumberError(Throwable $e): bool

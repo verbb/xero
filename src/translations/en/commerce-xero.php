@@ -135,6 +135,7 @@ return [
   'Whether subscription invoice lines include tax. Use Inclusive when subscription prices include tax, or when your gateway doesn’t report tax, so the invoice total matches the amount charged.' => 'Whether subscription invoice lines include tax. Use Inclusive when subscription prices include tax, or when your gateway doesn’t report tax, so the invoice total matches the amount charged.',
   'Whole order' => 'Whole order',
   'Xero' => 'Xero',
+  'Xero already has invoice {number} for a different charge.' => 'Xero already has invoice {number} for a different charge.',
   'Xero Configured' => 'Xero Configured',
   'Xero connected.' => 'Xero connected.',
   'Xero disconnected.' => 'Xero disconnected.',

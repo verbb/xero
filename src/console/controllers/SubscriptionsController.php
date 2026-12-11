@@ -106,7 +106,11 @@ class SubscriptionsController extends Controller
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        $this->stdout('Sent subscription payment #' . $payment->id . ' to Xero.' . PHP_EOL, Console::FG_GREEN);
+        if ($result['sent']) {
+            $this->stdout('Sent subscription payment #' . $payment->id . ' to ' . $result['sent'] . ' Xero ' . ($result['sent'] === 1 ? 'organisation' : 'organisations') . '.' . PHP_EOL, Console::FG_GREEN);
+        } elseif (!$result['retryAfter']) {
+            $this->stdout('Nothing was sent for subscription payment #' . $payment->id . '. It was already sent, or no organisation is taking it. Its Xero panel shows each organisation’s status.' . PHP_EOL, Console::FG_YELLOW);
+        }
 
         return ExitCode::OK;
     }

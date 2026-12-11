@@ -97,7 +97,7 @@ Event::on(Service::class, Service::EVENT_BEFORE_CREATE_PAYMENT, function(Payment
 Subscription payments have their own events, separate from the order events above. Each one is triggered once for every organisation a payment is sent to. `$event->subscriptionPayment` is the plugin's record of the payment, holding its amount, currency, date and invoice number.
 
 ### The `beforeSendSubscriptionPayment` Event
-The event that is triggered before a subscription payment is sent to a Xero organisation. Event handlers can prevent the payment being sent to that organisation by setting `$event->isValid` to `false`. The payment is then marked Skipped for that organisation, and other organisations still receive it.
+The event that is triggered before a subscription payment is sent to a Xero organisation. Event handlers can prevent the payment being sent to that organisation by setting `$event->isValid` to `false`. The payment is then marked Skipped for that organisation, and other organisations still receive it. If a handler throws an exception, the payment is marked Failed for that organisation with the exception’s message, and other organisations still receive it.
 
 ```php
 use verbb\xero\events\SendSubscriptionPaymentEvent;
@@ -117,7 +117,7 @@ Event::on(SubscriptionPayments::class, SubscriptionPayments::EVENT_BEFORE_SEND_S
 ```
 
 ### The `afterSendSubscriptionPayment` Event
-The event that is triggered after a subscription payment has been sent to a Xero organisation. `$event->sendStatus` holds the IDs of the contact, invoice and payment created in Xero.
+The event that is triggered after a subscription payment has been sent to a Xero organisation. `$event->sendStatus` holds the IDs of the contact, invoice and payment created in Xero. An exception thrown by a handler is logged, and the payment stays Sent.
 
 ```php
 use verbb\xero\events\SendSubscriptionPaymentEvent;
