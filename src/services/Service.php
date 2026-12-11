@@ -181,13 +181,14 @@ class Service extends Component
             $contactFirstName = $user->firstName ?? null;
             $contactLastName = $user->lastName ?? null;
 
+            // Search by email so the address never becomes part of a Xero `where` expression, then keep only an exact match.
             $response = $organisation->tenantRequest('GET', 'api.xro/2.0/Contacts', [
                 'query' => [
-                    'where' => 'EmailAddress=="' . $contactEmail . '"',
+                    'searchTerm' => $contactEmail,
                 ],
             ]);
 
-            $contact = $response['Contacts'][0] ?? [];
+            $contact = $this->_findContactByEmail($response['Contacts'] ?? [], (string)$contactEmail);
 
             // Addresses are only set on new contacts, so changes made to a contact in Xero are kept.
             if (!$contact) {
@@ -575,6 +576,22 @@ class Service extends Component
         }
 
         return $shares;
+    }
+
+    private function _findContactByEmail(array $contacts, string $email): array
+    {
+        if ($email === '') {
+            return [];
+        }
+
+        // Xero's search also matches names and partial addresses, and email addresses aren't case-sensitive in practice.
+        foreach ($contacts as $contact) {
+            if (strcasecmp((string)($contact['EmailAddress'] ?? ''), $email) === 0) {
+                return $contact;
+            }
+        }
+
+        return [];
     }
 
     private function _getContactAddresses(Order $order): array

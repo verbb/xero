@@ -8,6 +8,7 @@
 - Added the `beforeCreateContact`, `beforeCreateInvoice` and `beforeCreatePayment` events, to change the data sent to Xero.
 
 ### Changed
+- Xero contacts are now matched by email address without regard to letter case, and the address is no longer placed into a Xero filter expression.
 - Update the minimum Auth requirement to `2.0.63`.
 
 ### Fixed
