@@ -50,4 +50,8 @@ Commerce subscription payments can be sent to Xero too, as an invoice and paymen
 
 Connect the intended organisation and finish the account-code mappings before sending an order. Use a test order whose totals you can recognise, then send it from the order screen or let a fully paid order trigger the queued job. Allow for the delay and ensure Craft's queue is running.
 
-In Xero, find the resulting invoice and compare its customer, line items, shipping, tax and total with the Commerce order. Check every enabled organisation: each receives data, so enabling several organisations does not choose one automatically. If a job fails, inspect its error and the connection and account mappings before retrying. Check whether an invoice already exists before manually sending the same order again.
+In Xero, find the resulting invoice and compare its customer, line items, shipping, tax and total with the Commerce order. Check every enabled organisation: each receives data, so enabling several organisations does not choose one automatically.
+
+If an invoice is missing, look for the error in Craft’s logs, then check the connection and account mappings. The queue job still finishes when Xero rejects an order, so a completed job doesn’t confirm that the order was sent. Orders are sent to one organisation at a time, and the first error stops the order being sent to the remaining organisations.
+
+Sending the order again sends it to every enabled organisation, including any that already received it. Check which organisations already have an invoice for the order before you do.
