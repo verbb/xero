@@ -12,6 +12,7 @@ use verbb\xero\models\Organisation;
 use Craft;
 use craft\base\Component;
 use craft\elements\Address;
+use craft\helpers\Json;
 
 use craft\commerce\elements\Order;
 use craft\commerce\models\LineItem;
@@ -19,6 +20,8 @@ use craft\commerce\models\OrderAdjustment;
 use craft\commerce\records\TaxRate as TaxRateRecord;
 
 use GuzzleHttp\Exception\RequestException;
+use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
+use Psr\Http\Message\ResponseInterface;
 
 use DateTime;
 use Throwable;
@@ -67,8 +70,12 @@ class Service extends Component
         return $order && $this->isOrderEligible($order) ? $order : null;
     }
 
-    public function sendOrder(Order $order): bool
+    /**
+     * Sends an order to every enabled organisation. `$error` is only set when sending fails, not when the order is skipped.
+     */
+    public function sendOrder(Order $order, ?string &$error = null): bool
     {
+        $error = null;
         $orderId = (int)$order->id;
         $order = $orderId ? $this->getEligibleOrderById($orderId) : null;
 
@@ -106,18 +113,20 @@ class Service extends Component
                 'org' => $organisation->getName(),
             ]);
 
-            $contact = $this->findOrCreateContact($organisation, $order);
+            $contact = $this->findOrCreateContact($organisation, $order, $error);
 
             if (!$contact) {
                 Xero::info('Unable to find or create contact for order.');
+                $error = $this->_getSendError($organisation, $error ?? Craft::t('commerce-xero', 'Xero didn’t return a contact.'));
 
                 return false;
             }
 
-            $invoice = $this->createInvoice($organisation, $contact, $order);
+            $invoice = $this->createInvoice($organisation, $contact, $order, $error);
 
             if (!$invoice) {
                 Xero::info('Unable to create invoice for order.');
+                $error = $this->_getSendError($organisation, $error ?? Craft::t('commerce-xero', 'Xero didn’t return an invoice.'));
 
                 return false;
             }
@@ -135,6 +144,18 @@ class Service extends Component
                 continue;
             }
 
+            // Xero only takes payments on approved invoices with an amount due, which leaves out free orders and orders
+            // that were already sent, such as to one organisation before another failed.
+            if (in_array($invoice['Status'] ?? null, ['DRAFT', 'SUBMITTED', 'PAID'], true) || (isset($invoice['AmountDue']) && (float)$invoice['AmountDue'] <= 0)) {
+                Xero::info('Skipping payment for order #{id}, as its Xero invoice isn’t waiting for one.', [
+                    'id' => $order->id,
+                ]);
+
+                $success = true;
+
+                continue;
+            }
+
             // Before we can make the payment we need to get the Account
             $account = $organisation->getAccountByCode($organisation->accountReceivable);
 
@@ -142,14 +163,16 @@ class Service extends Component
                 Xero::info('Unable to find account for `accountReceivable` {account}.', [
                     'account' => $organisation->accountReceivable
                 ]);
+                $error = $this->_getSendError($organisation, Craft::t('commerce-xero', 'Unable to find the account {account} to record the payment to.', ['account' => $organisation->accountReceivable]));
 
                 return false;
             }
 
-            $payment = $this->createPayment($organisation, $invoice, $account, $order);
+            $payment = $this->createPayment($organisation, $invoice, $account, $order, $error);
 
             if (!$payment) {
                 Xero::info('Unable to make payment to Xero for order.');
+                $error = $this->_getSendError($organisation, $error ?? Craft::t('commerce-xero', 'Xero didn’t return a payment.'));
 
                 return false;
             }
@@ -171,7 +194,7 @@ class Service extends Component
         return $success;
     }
 
-    public function findOrCreateContact(Organisation $organisation, Order $order): array
+    public function findOrCreateContact(Organisation $organisation, Order $order, ?string &$error = null): array
     {
         try {
             $user = $order->getCustomer();
@@ -209,13 +232,13 @@ class Service extends Component
 
             return $contact;
         } catch (Throwable $e) {
-            $this->_handleException($e);
+            $error = $this->_handleException($e);
         }
 
         return [];
     }
 
-    public function createInvoice(Organisation $organisation, array $contact, Order $order): array
+    public function createInvoice(Organisation $organisation, array $contact, Order $order, ?string &$error = null): array
     {
         try {
             $invoice = [
@@ -317,15 +340,24 @@ class Service extends Component
             ]);
             $this->trigger(self::EVENT_BEFORE_CREATE_INVOICE, $event);
 
-            return $this->postInvoice($organisation, $event->invoice);
+            try {
+                return $this->postInvoice($organisation, $event->invoice);
+            } catch (Throwable $e) {
+                // Xero rejects an invoice it already has once it's paid, so use that one when an order is sent again.
+                if ($existing = $this->_getSentInvoice($organisation, $event->invoice, $e)) {
+                    return $existing;
+                }
+
+                throw $e;
+            }
         } catch (Throwable $e) {
-            $this->_handleException($e);
+            $error = $this->_handleException($e);
         }
 
         return [];
     }
 
-    public function createPayment(Organisation $organisation, array $invoice, Account $account, Order $order): array
+    public function createPayment(Organisation $organisation, array $invoice, Account $account, Order $order, ?string &$error = null): array
     {
         try {
             $payment = [
@@ -346,7 +378,7 @@ class Service extends Component
 
             return $this->postPayment($organisation, $event->payment);
         } catch (Throwable $e) {
-            $this->_handleException($e);
+            $error = $this->_handleException($e);
         }
 
         return [];
@@ -461,9 +493,77 @@ class Service extends Component
         return $e->getMessage();
     }
 
+    /**
+     * Reads the status, body, retry delay and a readable message from a failed Xero request.
+     */
+    public function getApiErrorDetails(Throwable $e): array
+    {
+        $response = null;
+        $body = '';
+
+        if ($e instanceof RequestException) {
+            $response = $e->getResponse();
+        } elseif ($e instanceof IdentityProviderException) {
+            $responseBody = $e->getResponseBody();
+
+            if ($responseBody instanceof ResponseInterface) {
+                $response = $responseBody;
+            } else {
+                $body = is_string($responseBody) ? $responseBody : (string)Json::encode($responseBody);
+            }
+        }
+
+        if ($response) {
+            $body = (string)$response->getBody();
+        }
+
+        $retryAfter = $response && $response->hasHeader('Retry-After') ? (int)$response->getHeaderLine('Retry-After') : null;
+
+        return [
+            'status' => $response ? $response->getStatusCode() : (int)$e->getCode(),
+            'body' => $body,
+            'retryAfter' => $retryAfter ?: null,
+            'message' => $this->_getXeroErrorMessage($body) ?? $e->getMessage(),
+        ];
+    }
+
 
     // Private Methods
     // =========================================================================
+
+    private function _getSendError(Organisation $organisation, string $message): string
+    {
+        return $organisation->getName() . ': ' . $message;
+    }
+
+    /**
+     * Finds the invoice an earlier attempt created, when that's why Xero rejected this one.
+     */
+    private function _getSentInvoice(Organisation $organisation, array $invoice, Throwable $e): array
+    {
+        $invoiceNumber = $invoice['InvoiceNumber'] ?? null;
+        $error = $this->getApiErrorDetails($e);
+
+        if (!$invoiceNumber || $error['status'] !== 400) {
+            return [];
+        }
+
+        $existing = $this->getSalesInvoiceByNumber($organisation, $invoiceNumber);
+
+        // Another site sending to this organisation could use the same number for a different customer.
+        if (
+            !$existing ||
+            ($existing['Contact']['ContactID'] ?? null) !== ($invoice['Contact']['ContactID'] ?? null) ||
+            ($existing['CurrencyCode'] ?? null) !== ($invoice['CurrencyCode'] ?? null)
+        ) {
+            return [];
+        }
+
+        // An unpaid invoice can be rejected for other reasons, such as an archived account, which need to be reported.
+        $isDuplicate = stripos($error['body'], 'must be unique') !== false;
+
+        return $isDuplicate || ($existing['Status'] ?? null) === 'PAID' ? $existing : [];
+    }
 
     private function _getRequestOptions(array $json, ?string $idempotencyKey): array
     {
@@ -714,13 +814,40 @@ class Service extends Component
         return $order->shippingMethodName ?: Craft::t('commerce-xero', 'Shipping');
     }
 
-    private function _handleException(Throwable $e): void
+    private function _getXeroErrorMessage(string $body): ?string
+    {
+        $data = Json::decodeIfJson($body);
+
+        if (!is_array($data)) {
+            return $body !== '' ? mb_substr($body, 0, 500) : null;
+        }
+
+        // Xero lists validation errors on each element it rejected, which say more than the top-level message.
+        $messages = [];
+
+        foreach ($data['Elements'] ?? [] as $element) {
+            foreach ($element['ValidationErrors'] ?? [] as $validationError) {
+                if (!empty($validationError['Message'])) {
+                    $messages[] = $validationError['Message'];
+                }
+            }
+        }
+
+        if ($messages) {
+            return implode(' ', array_unique($messages));
+        }
+
+        return $data['Message'] ?? $data['Detail'] ?? $data['Title'] ?? null;
+    }
+
+    private function _handleException(Throwable $e): string
     {
         Xero::error(Craft::t('commerce-xero', 'API error: “{message}” {file}:{line}', [
             'message' => $this->getApiErrorMessage($e),
             'file' => $e->getFile(),
             'line' => $e->getLine(),
         ]));
-    }
 
+        return $this->getApiErrorDetails($e)['message'];
+    }
 }

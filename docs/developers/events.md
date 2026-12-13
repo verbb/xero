@@ -59,6 +59,8 @@ Event::on(Service::class, Service::EVENT_BEFORE_CREATE_CONTACT, function(Contact
 ### The `beforeCreateInvoice` Event
 The event that is triggered before an invoice is created in Xero. Event handlers can change the invoice data sent to Xero, such as its line items or reference.
 
+If you change `InvoiceNumber`, use the same number each time the order is sent. An order that’s sent again is matched to its invoice by this number, so removing it or changing it between attempts can create a second invoice.
+
 ```php
 use verbb\xero\events\InvoiceEvent;
 use verbb\xero\services\Service;

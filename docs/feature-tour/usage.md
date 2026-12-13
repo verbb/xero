@@ -52,6 +52,8 @@ Connect the intended organisation and finish the account-code mappings before se
 
 In Xero, find the resulting invoice and compare its customer, line items, shipping, tax and total with the Commerce order. Check every enabled organisation: each receives data, so enabling several organisations does not choose one automatically.
 
-If an invoice is missing, look for the error in Craft’s logs, then check the connection and account mappings. The queue job still finishes when Xero rejects an order, so a completed job doesn’t confirm that the order was sent. Orders are sent to one organisation at a time, and the first error stops the order being sent to the remaining organisations.
+If an invoice is missing, go to **Utilities → Queue Manager**. When an order can’t be sent, its **Send Order to Xero** job fails with the organisation’s name and Xero’s reason, such as an account code that isn’t valid. The full response is also in Craft’s logs. Orders are sent to one organisation at a time, and the first error stops the order being sent to the remaining organisations.
 
-Sending the order again sends it to every enabled organisation, including any that already received it. Check which organisations already have an invoice for the order before you do.
+After you fix the cause, retry the job, or click **Send to Xero** on the order. The order is sent to every enabled organisation again. Organisations that already have its invoice are matched by the invoice number, so they don’t get a second invoice or payment. An invoice that’s already paid in Xero is left as it is, so later changes to the order aren’t added to it.
+
+Payments are only recorded on approved invoices, so when **Invoices Status** isn’t Authorised, the invoice is sent without its payment.

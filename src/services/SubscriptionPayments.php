@@ -37,10 +37,6 @@ use craft\commerce\events\SubscriptionEvent;
 use craft\commerce\events\SubscriptionPaymentEvent as CommerceSubscriptionPaymentEvent;
 use craft\commerce\models\subscriptions\SubscriptionPayment as CommerceSubscriptionPayment;
 
-use GuzzleHttp\Exception\RequestException;
-use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
-use Psr\Http\Message\ResponseInterface;
-
 /**
  * Sends Commerce subscription payments to Xero.
  *
@@ -694,7 +690,7 @@ class SubscriptionPayments extends Component
                 'org' => $organisation->getName(),
             ]);
         } catch (Throwable $e) {
-            $error = $this->_getErrorDetails($e);
+            $error = Xero::$plugin->getService()->getApiErrorDetails($e);
 
             // Xero's rate limit isn't a failure, so the job waits and tries again without counting the attempt.
             if ($error['status'] === 429) {
@@ -1058,69 +1054,9 @@ class SubscriptionPayments extends Component
 
     private function _isDuplicateInvoiceNumberError(Throwable $e): bool
     {
-        $error = $this->_getErrorDetails($e);
+        $error = Xero::$plugin->getService()->getApiErrorDetails($e);
 
         return $error['status'] === 400 && stripos($error['body'], 'must be unique') !== false;
-    }
-
-    /**
-     * Reads the status, body, retry delay and a readable message from a failed Xero request.
-     */
-    private function _getErrorDetails(Throwable $e): array
-    {
-        $response = null;
-        $body = '';
-
-        if ($e instanceof RequestException) {
-            $response = $e->getResponse();
-        } elseif ($e instanceof IdentityProviderException) {
-            $responseBody = $e->getResponseBody();
-
-            if ($responseBody instanceof ResponseInterface) {
-                $response = $responseBody;
-            } else {
-                $body = is_string($responseBody) ? $responseBody : (string)Json::encode($responseBody);
-            }
-        }
-
-        if ($response) {
-            $body = (string)$response->getBody();
-        }
-
-        $retryAfter = $response && $response->hasHeader('Retry-After') ? (int)$response->getHeaderLine('Retry-After') : null;
-
-        return [
-            'status' => $response ? $response->getStatusCode() : (int)$e->getCode(),
-            'body' => $body,
-            'retryAfter' => $retryAfter ?: null,
-            'message' => $this->_getXeroErrorMessage($body) ?? $e->getMessage(),
-        ];
-    }
-
-    private function _getXeroErrorMessage(string $body): ?string
-    {
-        $data = Json::decodeIfJson($body);
-
-        if (!is_array($data)) {
-            return $body !== '' ? mb_substr($body, 0, 500) : null;
-        }
-
-        // Xero lists validation errors on each element it rejected, which say more than the top-level message.
-        $messages = [];
-
-        foreach ($data['Elements'] ?? [] as $element) {
-            foreach ($element['ValidationErrors'] ?? [] as $validationError) {
-                if (!empty($validationError['Message'])) {
-                    $messages[] = $validationError['Message'];
-                }
-            }
-        }
-
-        if ($messages) {
-            return implode(' ', array_unique($messages));
-        }
-
-        return $data['Message'] ?? $data['Detail'] ?? $data['Title'] ?? null;
     }
 
     private function _getSubunits(string $currency): int

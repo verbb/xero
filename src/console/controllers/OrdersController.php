@@ -32,6 +32,7 @@ class OrdersController extends Controller
         switch ($actionID) {
             case 'send':
                 $options[] = 'orderId';
+
                 break;
         }
 
@@ -57,8 +58,8 @@ class OrdersController extends Controller
             return ExitCode::UNSPECIFIED_ERROR;
         }
 
-        if (!Xero::$plugin->getService()->sendOrder($order)) {
-            $this->stderr('Unable to send order #' . $this->orderId . ' to Xero.' . PHP_EOL, Console::FG_RED);
+        if (!Xero::$plugin->getService()->sendOrder($order, $error)) {
+            $this->stderr(trim('Unable to send order #' . $this->orderId . ' to Xero. ' . $error) . PHP_EOL, Console::FG_RED);
 
             return ExitCode::UNSPECIFIED_ERROR;
         }

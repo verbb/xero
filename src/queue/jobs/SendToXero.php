@@ -6,6 +6,8 @@ use verbb\xero\Xero;
 use Craft;
 use craft\queue\BaseJob;
 
+use Exception;
+
 class SendToXero extends BaseJob
 {
     // Properties
@@ -26,10 +28,20 @@ class SendToXero extends BaseJob
     {
         $this->setProgress($queue, 0);
 
-        $order = Xero::$plugin->getService()->getEligibleOrderById($this->orderId);
+        $service = Xero::$plugin->getService();
+        $order = $service->getEligibleOrderById($this->orderId);
+        $error = null;
 
         if ($order) {
-            Xero::$plugin->getService()->sendOrder($order);
+            $service->sendOrder($order, $error);
+        }
+
+        // Fail the job so the queue shows it, and the order can be sent again by retrying it.
+        if ($error !== null) {
+            throw new Exception(Craft::t('commerce-xero', 'Couldn’t send order #{id} to Xero. {error}', [
+                'id' => $this->orderId,
+                'error' => $error,
+            ]));
         }
 
         $this->setProgress($queue, 1);

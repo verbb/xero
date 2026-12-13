@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- The `commerce-xero/orders/send` command now shows why an order couldn’t be sent.
+
+### Fixed
+- Fixed orders that couldn’t be sent to Xero showing as completed in the queue. The job now fails with Xero’s reason, so the order can be retried.
+- Fixed sending an order again stopping at an organisation that already has its paid invoice, instead of continuing to the remaining organisations.
+- Fixed free orders, and orders sent as Draft or Submitted invoices, being treated as failed after their invoice was sent.
+
 ## 3.2.1 - 2026-12-11
 
 ### Fixed
