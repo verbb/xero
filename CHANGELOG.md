@@ -5,7 +5,7 @@
 ### Changed
 - The `commerce-xero/orders/send` command now shows why an order couldn’t be sent.
 - Updating now adds Auth’s new index to its token table, so finding a connected account’s token stays fast on sites with many stored tokens.
-- Update the minimum Auth requirement to `2.1.1`.
+- Update the minimum Auth requirement to `2.2.0`.
 
 ### Fixed
 - Fixed orders that couldn’t be sent to Xero showing as completed in the queue. The job now fails with Xero’s reason, so the order can be retried.
