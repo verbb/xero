@@ -8,6 +8,6 @@
         "@verbb/plugin-kit-web": "^2.3.0"
     },
     "devDependencies": {
-        "vite": "^8.3.5"
+        "vite": "^8.3.7"
     }
 }
