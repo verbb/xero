@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.3.0 - 2026-12-19
 
 ### Changed
 - The `commerce-xero/orders/send` command now shows why an order couldn’t be sent.
