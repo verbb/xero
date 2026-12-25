@@ -6,7 +6,9 @@
 use craft\commerce\elements\Order;
 use craft\commerce\enums\LineItemType;
 use craft\commerce\gateways\Dummy;
+use craft\commerce\models\TaxRate;
 use craft\commerce\Plugin as Commerce;
+use craft\commerce\records\TaxRate as TaxRateRecord;
 use craft\commerce\records\Transaction as TransactionRecord;
 use craft\enums\CmsEdition;
 use craft\helpers\Json;
@@ -96,7 +98,9 @@ class FakeOrganisation extends Organisation
             $this->reject('Invoice not of valid status for modification');
         }
 
-        $total = array_sum(array_map(fn($line) => $line['Quantity'] * $line['UnitAmount'], $data['LineItems']));
+        // Xero adds each line's tax to its amount, unless the invoice says its amounts already include tax.
+        $isInclusive = ($data['LineAmountTypes'] ?? 'Exclusive') === 'Inclusive';
+        $total = array_sum(array_map(fn($line) => $line['Quantity'] * $line['UnitAmount'] - ($line['DiscountAmount'] ?? 0) + ($isInclusive ? 0 : $line['TaxAmount'] ?? 0), $data['LineItems']));
 
         $this->invoices[$number] = array_merge($data, [
             'InvoiceID' => $existing['InvoiceID'] ?? 'invoice-' . $number,
@@ -166,7 +170,7 @@ function useOrganisations(FakeOrganisation ...$organisations): void
     });
 }
 
-function paidOrder(float $price = 50): Order
+function paidOrder(float $price = 50, bool $isTaxable = false): Order
 {
     $commerce = Commerce::getInstance();
     $order = new Order();
@@ -181,6 +185,7 @@ function paidOrder(float $price = 50): Order
     $lineItem->taxCategoryId = $commerce->getTaxCategories()->getDefaultTaxCategory()->id;
     $lineItem->shippingCategoryId = $commerce->getShippingCategories()->getDefaultShippingCategory($order->storeId)->id;
     $lineItem->description = 'Test item';
+    $lineItem->setIsTaxable($isTaxable);
     $order->setLineItems([$lineItem]);
 
     if (!Craft::$app->getElements()->saveElement($order, false) || !$order->markAsComplete()) {
@@ -197,6 +202,25 @@ function paidOrder(float $price = 50): Order
     $order->updateOrderPaidInformation();
 
     return $order;
+}
+
+function taxRate(bool $include): TaxRate
+{
+    $commerce = Commerce::getInstance();
+    $taxRate = new TaxRate([
+        'storeId' => $commerce->getStores()->getPrimaryStore()->id,
+        'name' => 'Test tax',
+        'rate' => 0.1,
+        'include' => $include,
+        'taxable' => TaxRateRecord::TAXABLE_PRICE,
+        'taxCategoryId' => $commerce->getTaxCategories()->getDefaultTaxCategory()->id,
+    ]);
+
+    if (!$commerce->getTaxRates()->saveTaxRate($taxRate)) {
+        throw new RuntimeException('Unable to create the test tax rate. ' . Json::encode($taxRate->getErrors()));
+    }
+
+    return $taxRate;
 }
 
 function gateway(): Dummy
@@ -337,6 +361,26 @@ try {
     $org->rejections = [];
     check(runJob($order) === null && runJob($order) === null && array_keys($org->invoices) === ['WEB-' . $order->id] && count($org->payments) === 1, 'a number set by an event is used to find the invoice');
     Event::off(Service::class, Service::EVENT_BEFORE_CREATE_INVOICE, $rename);
+
+    // Tax, where the invoice has to total the same as the order
+    $taxRates = Commerce::getInstance()->getTaxRates();
+    $taxRates->getAllTaxRates(Commerce::getInstance()->getStores()->getPrimaryStore()->id)->each(fn(TaxRate $taxRate) => $taxRates->deleteTaxRateById($taxRate->id));
+
+    foreach ([true, false] as $include) {
+        $taxRate = taxRate($include);
+        $order = paidOrder(110, true);
+        $isTotalled = fn(FakeOrganisation $org): bool => runJob($order) === null && round($org->invoices[$order->reference]['Total'], 2) === round($order->getTotalPrice(), 2) && $org->payments;
+        $lineItemTax = $include ? 'Inclusive' : 'Exclusive';
+        $label = $include ? 'included' : 'added';
+
+        check(round($order->getTotalPrice(), 2) === ($include ? 110.0 : 121.0), "the test order has $label tax");
+        useOrganisations($org = organisation('Demo', ['accountLineItemTax' => $lineItemTax, 'taxTypeMapping' => [$taxRate->id => 'OUTPUT']]));
+        check($isTotalled($org) && $org->invoices[$order->reference]['LineAmountTypes'] === $lineItemTax, "a mapped rate for $label tax is sent as $lineItemTax and totals the same as the order");
+        useOrganisations($org = organisation('Demo', ['accountLineItemTax' => 'Inclusive']));
+        check($isTotalled($org), "an Inclusive organisation without mapped rates totals the same as an order with $label tax");
+
+        $taxRates->deleteTaxRateById($taxRate->id);
+    }
 
     // The real queue
     $order = paidOrder();

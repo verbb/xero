@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Fixed order invoices totalling more than the order when **Line Item Tax** is Inclusive and tax rates are mapped, because Xero added the included tax again.
+
 ## 3.3.0 - 2026-12-19
 
 ### Changed

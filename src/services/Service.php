@@ -241,21 +241,21 @@ class Service extends Component
     public function createInvoice(Organisation $organisation, array $contact, Order $order, ?string &$error = null): array
     {
         try {
+            $taxes = $this->_getInvoiceTaxes($organisation, $order);
+
             $invoice = [
                 'Status' => $organisation->accountInvoiceStatus,
                 'Type' => 'ACCREC',
                 'Contact' => [
                     'ContactID' => $contact['ContactID'],
                 ],
-                'LineAmountType' => $organisation->accountLineItemTax,
+                'LineAmountTypes' => $this->_getLineAmountTypes($organisation, $order, $taxes),
                 'CurrencyCode' => $order->getPaymentCurrency(),
                 'InvoiceNumber' => $order->reference,
                 'SentToContact' => true,
                 'DueDate' => (new DateTime())->format('Y-m-d'),
                 'LineItems' => [],
             ];
-
-            $taxes = $this->_getInvoiceTaxes($organisation, $order);
 
             foreach ($order->getLineItems() as $orderItem) {
                 $lineTax = $taxes['lineItems'][spl_object_id($orderItem)];
@@ -575,6 +575,29 @@ class Service extends Component
         }
 
         return $options;
+    }
+
+    /**
+     * Returns whether Xero should read the invoice's line amounts as including tax, which applies to the whole invoice.
+     */
+    private function _getLineAmountTypes(Organisation $organisation, Order $order, array $taxes): string
+    {
+        if ($organisation->accountLineItemTax !== 'Inclusive') {
+            return 'Exclusive';
+        }
+
+        // Xero leaves tax that Commerce added on top of a line's price out of an inclusive invoice's total, so the
+        // invoice would be less than the order.
+        foreach ($order->getLineItems() as $lineItem) {
+            if ($lineItem->getTax()) {
+                return 'Exclusive';
+            }
+        }
+
+        // Without included tax to record, the lines already add up to the order as exclusive, which is Xero's default.
+        $includedTax = array_filter([...array_column($taxes['lineItems'], 'amount'), $taxes['shipping']['amount']]);
+
+        return $includedTax ? 'Inclusive' : 'Exclusive';
     }
 
     private function _getInvoiceTaxes(Organisation $organisation, Order $order): array
