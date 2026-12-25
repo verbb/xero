@@ -4,6 +4,7 @@
 
 ### Fixed
 - Fixed order invoices totalling more than the order when **Line Item Tax** is Inclusive and tax rates are mapped, because Xero added the included tax again.
+- Fixed connecting an organisation using one you connected to Xero earlier, instead of the one you selected.
 
 ## 3.3.0 - 2026-12-19
 

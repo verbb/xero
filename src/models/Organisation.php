@@ -9,6 +9,7 @@ use craft\base\SavableComponentInterface;
 use craft\helpers\App;
 use craft\helpers\Html;
 use craft\helpers\Json;
+use craft\helpers\StringHelper;
 use craft\helpers\UrlHelper;
 
 use DateTime;
@@ -19,11 +20,13 @@ use craft\commerce\Plugin as Commerce;
 
 use GuzzleHttp\Exception\RequestException;
 use League\OAuth2\Client\Provider\Exception\IdentityProviderException;
+use League\OAuth2\Client\Token\AccessTokenInterface;
 
 use verbb\auth\Auth;
 use verbb\auth\base\OAuthProviderInterface;
 use verbb\auth\base\OAuthProviderTrait;
 use verbb\auth\clients\xero\provider\XeroResourceOwner;
+use verbb\auth\clients\xero\provider\XeroTenant;
 use verbb\auth\models\Token;
 use verbb\auth\providers\Xero as XeroProvider;
 
@@ -491,7 +494,7 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
             $values = $token['values'];
 
             if ($tenants = $this->getOAuthProvider()->getTenants($accessToken)) {
-                $values['tenant'] = (array)($tenants[0] ?? []);
+                $values['tenant'] = (array)$this->_getAuthorizedTenant($accessToken, $tenants);
             }
 
             $token['values'] = $values;
@@ -518,6 +521,28 @@ class Organisation extends SavableComponent implements OAuthProviderInterface, S
 
     // Private Methods
     // =========================================================================
+
+    /**
+     * Returns the tenant chosen in the authorisation that issued this token.
+     */
+    private function _getAuthorizedTenant(AccessTokenInterface $accessToken, array $tenants): ?XeroTenant
+    {
+        // Xero returns every organisation the user has connected to the app, including those connected earlier. The
+        // token came straight from Xero, so its payload can be read without checking the signature.
+        $payload = explode('.', $accessToken->getToken())[1] ?? '';
+        $claims = Json::decodeIfJson(StringHelper::base64UrlDecode($payload));
+        $authEventId = is_array($claims) ? ($claims['authentication_event_id'] ?? null) : null;
+
+        if ($authEventId) {
+            foreach ($tenants as $tenant) {
+                if ($tenant->authEventId === $authEventId) {
+                    return $tenant;
+                }
+            }
+        }
+
+        return $tenants[0] ?? null;
+    }
 
     private function _formatRate(float $rate): string
     {
