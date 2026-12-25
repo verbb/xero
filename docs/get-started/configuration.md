@@ -25,6 +25,22 @@ The name displayed for the plugin in the control panel.
 :::
 
 ::: reference
+### `clientId`
+
+**Type:** `string|null` · **Default:** `null`
+
+The Client ID of your Xero app, which is required to connect an organisation. It can be an environment variable, such as `'$XERO_CLIENT_ID'`.
+:::
+
+::: reference
+### `clientSecret`
+
+**Type:** `string|null` · **Default:** `null`
+
+The Client Secret of your Xero app, which is required to connect an organisation. Use an environment variable, such as `'$XERO_CLIENT_SECRET'`, to keep it out of your project’s code.
+:::
+
+::: reference
 ### `excludedGateways`
 
 **Type:** `array` · **Default:** `[]`
