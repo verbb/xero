@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Changed
+- Updated Plugin Kit to 2.6.1 and the frontend build toolchain to Vite 8.3.8.
+
 ### Fixed
 - Fixed order invoices totalling more than the order when **Line Item Tax** is Inclusive and tax rates are mapped, because Xero added the included tax again.
 - Fixed connecting an organisation using one you connected to Xero earlier, instead of the one you selected.
