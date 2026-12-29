@@ -22,6 +22,8 @@ use verbb\xero\events\InvoiceEvent;
 use verbb\xero\events\OrderEvent;
 use verbb\xero\models\Account;
 use verbb\xero\models\Organisation;
+use verbb\xero\queue\jobs\ReconcileSubscriptionPayments;
+use verbb\xero\queue\jobs\SendSubscriptionPaymentToXero;
 use verbb\xero\queue\jobs\SendToXero;
 use verbb\xero\services\Organisations;
 use verbb\xero\services\Service;
@@ -395,6 +397,42 @@ try {
     $queue->retryAll();
     $queue->run();
     check($queue->getTotalJobs() == 0 && count($org->payments) === 1, 'retrying from the queue sends the order');
+
+    // Craft doesn’t load a disabled plugin, so it has no instance or translations.
+    $order = paidOrder();
+    useOrganisations($org = organisation());
+    $waiting = [
+        'Send Order to Xero' => new SendToXero(['orderId' => $order->id]),
+        'Send subscription payment to Xero' => new SendSubscriptionPaymentToXero(['subscriptionPaymentId' => 0]),
+        'Check for subscription payments missing from Xero' => new ReconcileSubscriptionPayments(),
+    ];
+    $queue->releaseAll();
+    array_walk($waiting, fn($job) => QueueHelper::push($job));
+    $plugin = Xero::$plugin;
+    $i18n = Craft::$app->getI18n();
+    $translations = $i18n->translations['commerce-xero'];
+    $error = null;
+    check(array_map(fn($job) => $job->getDescription(), array_values($waiting)) === array_keys($waiting), 'the jobs have their usual names');
+
+    try {
+        Xero::$plugin = null;
+        unset($i18n->translations['commerce-xero']);
+        $queue->run();
+        $names = array_map(fn($job) => $job->getDescription(), array_values($waiting));
+    } catch (Throwable $e) {
+        $error = $e->getMessage();
+        $names = [];
+    } finally {
+        Xero::$plugin = $plugin;
+        $i18n->translations['commerce-xero'] = $translations;
+    }
+
+    check($error === null, 'waiting jobs don’t stop the queue while Xero is disabled' . ($error ? " ($error)" : ''));
+    check($names === array_keys($waiting), 'the jobs keep their names while Xero is disabled');
+    check($queue->getTotalFailed() === 3 && !$org->invoices, 'waiting jobs are kept, and nothing is sent, while Xero is disabled');
+    $queue->retryAll();
+    $queue->run();
+    check(count($org->invoices) === 1 && count($org->payments) === 1, 'retrying once Xero is enabled again sends the order');
 } finally {
     $transaction->rollBack();
 }

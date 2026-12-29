@@ -24,7 +24,9 @@ class ReconcileSubscriptionPayments extends BaseJob
 
     public function getDescription(): ?string
     {
-        return Craft::t('commerce-xero', 'Check for subscription payments missing from Xero');
+        // Craft also asks for this just before running the job, where an error would stop the rest of the queue. Xero’s
+        // translations aren’t available while it’s disabled.
+        return Xero::$plugin ? Craft::t('commerce-xero', 'Check for subscription payments missing from Xero') : 'Check for subscription payments missing from Xero';
     }
 
     public function execute($queue): void
