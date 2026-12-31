@@ -385,7 +385,7 @@ class Organisations extends Component
             ->orderBy(['sortOrder' => SORT_ASC]);
     }
 
-    private function _getOrganisationRecordById(int $organisationId = null): ?OrganisationRecord
+    private function _getOrganisationRecordById(?int $organisationId = null): ?OrganisationRecord
     {
         if ($organisationId !== null) {
             $organisationRecord = OrganisationRecord::findOne(['id' => $organisationId]);

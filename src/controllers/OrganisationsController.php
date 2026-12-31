@@ -45,7 +45,7 @@ class OrganisationsController extends Controller
         ]);
     }
 
-    public function actionEdit(?int $id = null, Organisation $organisation = null): Response
+    public function actionEdit(?int $id = null, ?Organisation $organisation = null): Response
     {
         $organisationsService = Xero::$plugin->getOrganisations();
 

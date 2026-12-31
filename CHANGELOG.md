@@ -4,6 +4,7 @@
 
 ### Fixed
 - Fixed waiting Xero jobs stopping the rest of Craft’s queue while Xero is disabled. Those jobs now fail instead, and can be retried from the queue manager once Xero is enabled again.
+- Fixed code that’s deprecated in PHP 8.4 and later.
 
 ## 3.3.1 - 2026-12-28
 
